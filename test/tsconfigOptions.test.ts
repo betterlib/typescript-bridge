@@ -226,6 +226,7 @@ describe.each(['4.9', '5.0', '5.9', '6.0'] as const)('TypeScript %s', (version) 
   const ts = requireFromHere(`typescript-${version}`) as typeof Classic
 
   // The same TypeScript without the bridge.
+  let oldProgram: Classic.Program | undefined
   const codesWithoutBridge = (config: string) => {
     const parsed = ts.getParsedCommandLineOfConfigFile(config, undefined, {
       ...ts.sys,
@@ -239,7 +240,9 @@ describe.each(['4.9', '5.0', '5.9', '6.0'] as const)('TypeScript %s', (version) 
       rootNames: parsed.fileNames,
       options: parsed.options,
       host,
+      oldProgram,
     })
+    oldProgram = program
     return codesOf([
       ...parsed.errors,
       ...program.getOptionsDiagnostics(),
