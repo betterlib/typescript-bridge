@@ -140,6 +140,19 @@ describe('approximations', () => {
     expect(codes).not.toContain(6046)
   })
 
+  it.each(versions)(
+    'reports the incremental error for a program without a config file on TypeScript %s',
+    (version) => {
+      using api = openAPI(version)
+      using program = api.createProgram(['a.ts'], { incremental: true })
+      const codes = program.getProgramDiagnostics().map(({ code }) => code)
+      // 5074: incremental needs a config file or tsBuildInfoFile.
+      expect(codes).toContain(5074)
+      // Exactly one: a native TS5074 next to the bridge's own would be a duplicate.
+      expect(codes.filter((code) => code === 5074)).toHaveLength(1)
+    },
+  )
+
   it('reports nothing on TypeScript 7.1, which takes the defaults natively', () => {
     using api = openAPI('7.1')
     using program = api.createProgram(['a.ts'], {})
