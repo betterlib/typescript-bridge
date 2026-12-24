@@ -9,6 +9,7 @@ import type { CompilerOptions } from '../compilerOptions'
 import { configError } from '../configError'
 import { configFileFields } from '../configFileFields'
 import { createApiHelpers } from '../createApiHelpers'
+import { createProgramHelpers } from '../createProgramHelpers'
 import type { Diagnostic } from '../diagnostic'
 import { createDisposeGuard } from '../disposeGuard'
 import { disposeSymbol } from '../disposeSymbol'
@@ -27,6 +28,7 @@ import type {
   ReadConfigFileResponse,
 } from '../program'
 import { toFileName } from '../toFileName'
+import type { SourceFile } from '../typescript71/dist/ast/ast'
 import { unhonoredApproximations } from '../unhonoredApproximations'
 import { withoutUndefined } from '../withoutUndefined'
 import { createUnstableEnumReader } from './createUnstableEnumReader'
@@ -68,7 +70,10 @@ export type UnstableTypeScript = UnstableCheckerModule & {
         program: {
           getSourceFileNames: () => readonly string[]
           getSourceFile: (fileName: string) => (ForeignNode & { text: string }) | undefined
+          isSourceFileFromExternalLibrary: (file: ForeignNode) => boolean
+          isSourceFileDefaultLibrary: (file: ForeignNode) => boolean
           getSyntacticDiagnostics: FileDiagnostics
+          getBindDiagnostics: FileDiagnostics
           getSemanticDiagnostics: FileDiagnostics
           getSuggestionDiagnostics: FileDiagnostics
           getDeclarationDiagnostics: FileDiagnostics
@@ -233,6 +238,7 @@ export const createUnstableBackend = (
     }
   }
   const { probe, support } = createUnstableSupportProbe(openConfigs, builtIn)
+  const helpers = createApiHelpers(currentDirectory, hasCaseSensitiveFileNames)
   const livePrograms = new Set<Program>()
 
   const createProgram = (
@@ -275,12 +281,7 @@ export const createUnstableBackend = (
     })()
     const guard = createDisposeGuard('program')
     const native = project.program
-    const alive =
-      <A extends unknown[], R>(method: (...args: A) => R) =>
-      (...args: A) => {
-        guard.ensureAlive()
-        return method(...args)
-      }
+    const { alive } = guard
     // TypeScript 7.0 sends neither positions nor source lines.
     const located = (diagnostics: readonly Diagnostic[]) =>
       locateDiagnostics(diagnostics, (fileName) => native.getSourceFile(fileName)?.text)
@@ -353,16 +354,29 @@ export const createUnstableBackend = (
         currentDirectory,
       }),
     )
+    // By name, since the source file may come from another program, as 7.1 allows.
+    const testFile = (test: (sourceFile: ForeignNode) => boolean) =>
+      alive(({ fileName }: SourceFile) => {
+        const sourceFile = native.getSourceFile(fileName)
+        return sourceFile !== undefined && test(sourceFile)
+      })
+    const getSourceFile = alive((file: DocumentIdentifier) => {
+      const sourceFile = native.getSourceFile(fileNameOf(file))
+      return sourceFile === undefined ? undefined : ast.wrapSourceFile(sourceFile)
+    })
     const program: Program = {
+      ...createProgramHelpers(compiledOptions, getSourceFile, helpers.getCanonicalFileName, guard),
       getCurrentDirectory: () => currentDirectory,
       getCompilerOptions: alive(() => compiledOptions),
       getRootFileNames: alive(() => project.rootFiles),
       getSourceFileNames: alive(() => native.getSourceFileNames()),
-      getSourceFile: alive((file: DocumentIdentifier) => {
-        const sourceFile = native.getSourceFile(toFileName(file, currentDirectory))
-        return sourceFile === undefined ? undefined : ast.wrapSourceFile(sourceFile)
-      }),
+      getSourceFile,
+      isSourceFileFromExternalLibrary: testFile((file) =>
+        native.isSourceFileFromExternalLibrary(file),
+      ),
+      isSourceFileDefaultLibrary: testFile((file) => native.isSourceFileDefaultLibrary(file)),
       getSyntacticDiagnostics: perFile((file) => native.getSyntacticDiagnostics(file)),
+      getBindDiagnostics: perFile((file) => native.getBindDiagnostics(file)),
       getSemanticDiagnostics: perFile((file) => native.getSemanticDiagnostics(file)),
       getSuggestionDiagnostics: perFile((file) => native.getSuggestionDiagnostics(file)),
       getDeclarationDiagnostics: perFile((file) => native.getDeclarationDiagnostics(file)),
@@ -495,7 +509,7 @@ export const createUnstableBackend = (
 
   return {
     createProgram,
-    ...createApiHelpers(currentDirectory, hasCaseSensitiveFileNames),
+    ...helpers,
     parseConfigFile: (file: DocumentIdentifier) => parseConfig(toFileName(file, currentDirectory)),
     readConfigFile,
     parseConfigFileTextToJson,

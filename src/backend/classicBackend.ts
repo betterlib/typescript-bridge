@@ -8,6 +8,7 @@ import type { CompilerOptions } from '../compilerOptions'
 import { configFileFields } from '../configFileFields'
 import { type ConfigJson, enumOptionNames } from '../configJson'
 import { createApiHelpers } from '../createApiHelpers'
+import { createProgramHelpers } from '../createProgramHelpers'
 import type { Diagnostic } from '../diagnostic'
 import { createDisposeGuard } from '../disposeGuard'
 import { disposeSymbol } from '../disposeSymbol'
@@ -25,6 +26,7 @@ import type {
 } from '../program'
 import { toFileName } from '../toFileName'
 import { toPlainJson } from '../toPlainJson'
+import type { SourceFile } from '../typescript71/dist/ast/ast'
 import { withoutUndefined } from '../withoutUndefined'
 import { classicCheckerCapability, createClassicChecker } from './classicChecker'
 import type {
@@ -225,10 +227,12 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     return locateDiagnostics(diagnostics.map(toDiagnostic), (fileName) => texts.get(fileName))
   }
 
+  const helpers = createApiHelpers(currentDirectory, () => ts.sys.useCaseSensitiveFileNames)
   const livePrograms = new Set<Program>()
 
   const wrapProgram = (program: ClassicProgram, compiledOptions: CompilerOptions): Program => {
     const guard = createDisposeGuard('program')
+    const { alive } = guard
     const sourceFileOf = (file: DocumentIdentifier) => {
       const fileName = toFileName(file, currentDirectory)
       const sourceFile = program.getSourceFile(fileName)
@@ -248,10 +252,8 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
             : sourceFiles.flatMap((sourceFile) => collect(sourceFile))
         return fromClassicDiagnostics(diagnostics)
       }
-    const whole = (collect: () => readonly ClassicDiagnostic[]) => () => {
-      guard.ensureAlive()
-      return fromClassicDiagnostics(collect())
-    }
+    const whole = (collect: () => readonly ClassicDiagnostic[]) =>
+      alive(() => fromClassicDiagnostics(collect()))
     const dispose = () => {
       if (guard.markDisposed()) livePrograms.delete(wrapped)
     }
@@ -266,30 +268,42 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
         currentDirectory,
       }),
     )
+    // Binding a file alone leaves the checker and the other files unbound, so callers that only
+    // read the AST do not pay for them.
+    const bound = (sourceFile: ClassicSourceFile) => {
+      ts.bindSourceFile(sourceFile, program.getCompilerOptions())
+      return sourceFile
+    }
+    // By name, since the source file may come from another program, as 7.1 allows.
+    const testFile = (test: (sourceFile: ClassicSourceFile) => boolean) =>
+      alive(({ fileName }: SourceFile) => {
+        const sourceFile = program.getSourceFile(fileName)
+        return sourceFile !== undefined && test(sourceFile)
+      })
+    const getSourceFile = alive((file: DocumentIdentifier) => {
+      const sourceFile = program.getSourceFile(toFileName(file, currentDirectory))
+      // The binder sets `commonJsModuleIndicator`.
+      return sourceFile && ast.wrapSourceFile(bound(sourceFile))
+    })
     const wrapped: Program = {
+      ...createProgramHelpers(compiledOptions, getSourceFile, helpers.getCanonicalFileName, guard),
       getCurrentDirectory: () => currentDirectory,
-      getCompilerOptions: () => {
-        guard.ensureAlive()
-        return compiledOptions
-      },
-      getRootFileNames: () => {
-        guard.ensureAlive()
-        return program.getRootFileNames()
-      },
-      getSourceFileNames: () => {
-        guard.ensureAlive()
-        return program.getSourceFiles().map((sourceFile) => sourceFile.fileName)
-      },
-      getSourceFile: (file) => {
-        guard.ensureAlive()
-        const sourceFile = program.getSourceFile(toFileName(file, currentDirectory))
-        if (sourceFile === undefined) return undefined
-        // The binder sets `commonJsModuleIndicator`. Binding this file alone leaves the checker
-        // and the other files unbound, so callers that only read the AST do not pay for them.
-        ts.bindSourceFile(sourceFile, program.getCompilerOptions())
-        return ast.wrapSourceFile(sourceFile)
-      },
+      getCompilerOptions: alive(() => compiledOptions),
+      getRootFileNames: alive(() => program.getRootFileNames()),
+      getSourceFileNames: alive(() =>
+        program.getSourceFiles().map((sourceFile) => sourceFile.fileName),
+      ),
+      getSourceFile,
+      isSourceFileFromExternalLibrary: testFile((file) =>
+        program.isSourceFileFromExternalLibrary(file),
+      ),
+      isSourceFileDefaultLibrary: testFile((file) => program.isSourceFileDefaultLibrary(file)),
       getSyntacticDiagnostics: perFile((sourceFile) => program.getSyntacticDiagnostics(sourceFile)),
+      getBindDiagnostics: perFile((sourceFile) =>
+        (sourceFile === undefined ? program.getSourceFiles() : [sourceFile]).flatMap(
+          (each) => bound(each).bindDiagnostics,
+        ),
+      ),
       getSemanticDiagnostics: perFile((sourceFile) => program.getSemanticDiagnostics(sourceFile)),
       // Classic programs only answer suggestions per file, so "all files" is collected file by file.
       getSuggestionDiagnostics: perFile((sourceFile) =>
@@ -303,10 +317,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
       getProgramDiagnostics: whole(() => program.getOptionsDiagnostics()),
       getGlobalDiagnostics: whole(() => program.getGlobalDiagnostics()),
       getConfigFileParsingDiagnostics: whole(() => program.getConfigFileParsingDiagnostics()),
-      getProject: () => {
-        guard.ensureAlive()
-        return project()
-      },
+      getProject: alive(project),
       dispose,
       [disposeSymbol]: dispose,
     }
@@ -427,7 +438,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
 
   return {
     createProgram,
-    ...createApiHelpers(currentDirectory, () => ts.sys.useCaseSensitiveFileNames),
+    ...helpers,
     parseConfigFile,
     readConfigFile: (file: DocumentIdentifier) =>
       toReadConfigFileResponse(

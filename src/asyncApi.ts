@@ -11,6 +11,7 @@ import type {
   Program,
   ReadConfigFileResponse,
 } from './program'
+import { type ProgramRequest, programRequests } from './programRequests'
 
 // Node.js before 18.18 has no `Symbol.asyncDispose`; see disposeSymbol.ts.
 const asyncDisposeSymbol: typeof Symbol.asyncDispose =
@@ -52,20 +53,14 @@ type AsyncMethods<Keys extends keyof Program> = { [Key in Keys]: Promised<Progra
  */
 export type AsyncProgram = Pick<
   Program,
-  'getCurrentDirectory' | 'getCompilerOptions' | 'getRootFileNames'
+  | 'getCurrentDirectory'
+  | 'getCanonicalFileName'
+  | 'getNewLine'
+  | 'getCompilerOptions'
+  | 'getRootFileNames'
+  | 'getProjectReferences'
 > &
-  AsyncMethods<
-    | 'getSourceFileNames'
-    | 'getSourceFile'
-    | 'getSyntacticDiagnostics'
-    | 'getSemanticDiagnostics'
-    | 'getSuggestionDiagnostics'
-    | 'getDeclarationDiagnostics'
-    | 'getProgramDiagnostics'
-    | 'getGlobalDiagnostics'
-    | 'getConfigFileParsingDiagnostics'
-    | 'dispose'
-  > & {
+  AsyncMethods<ProgramRequest | 'dispose'> & {
     getProject: () => AsyncProject
     [asyncDisposeSymbol]: () => Promise<void>
   }
@@ -76,15 +71,13 @@ const promised =
   async (...args: A) =>
     method(...args)
 
-const toAsyncChecker = (checker: Checker) =>
+const promisedMethods = <T, Method extends keyof T & string>(
+  target: T,
+  methods: readonly Method[],
+) =>
   Object.fromEntries(
-    checkerMethods.map((method) => [
-      method,
-      promised((...args: unknown[]) =>
-        (checker[method] as (...args: unknown[]) => unknown)(...args),
-      ),
-    ]),
-  ) as AsyncChecker
+    methods.map((method) => [method, promised(target[method] as (...args: unknown[]) => unknown)]),
+  ) as { [Key in Method]: Promised<T[Key]> }
 
 const toAsyncProgram = (program: Program): AsyncProgram => {
   const dispose = promised(program.dispose)
@@ -92,24 +85,19 @@ const toAsyncProgram = (program: Program): AsyncProgram => {
     const { checker, configFileName, currentDirectory } = program.getProject()
     return {
       program: asyncProgram,
-      checker: toAsyncChecker(checker),
+      checker: promisedMethods(checker, checkerMethods) as AsyncChecker,
       configFileName,
       currentDirectory,
     }
   })
   const asyncProgram: AsyncProgram = {
+    ...promisedMethods(program, programRequests),
     getCurrentDirectory: program.getCurrentDirectory,
+    getCanonicalFileName: program.getCanonicalFileName,
+    getNewLine: program.getNewLine,
     getCompilerOptions: program.getCompilerOptions,
     getRootFileNames: program.getRootFileNames,
-    getSourceFileNames: promised(program.getSourceFileNames),
-    getSourceFile: promised(program.getSourceFile),
-    getSyntacticDiagnostics: promised(program.getSyntacticDiagnostics),
-    getSemanticDiagnostics: promised(program.getSemanticDiagnostics),
-    getSuggestionDiagnostics: promised(program.getSuggestionDiagnostics),
-    getDeclarationDiagnostics: promised(program.getDeclarationDiagnostics),
-    getProgramDiagnostics: promised(program.getProgramDiagnostics),
-    getGlobalDiagnostics: promised(program.getGlobalDiagnostics),
-    getConfigFileParsingDiagnostics: promised(program.getConfigFileParsingDiagnostics),
+    getProjectReferences: program.getProjectReferences,
     getProject: () => {
       // Keep the synchronous program's disposal guard active even after caching the wrapper.
       program.getProject()
