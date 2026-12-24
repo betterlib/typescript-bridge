@@ -4,6 +4,7 @@ import type {
   CallLikeExpression,
   ConditionalTypeNode,
   Declaration,
+  EntityName,
   Expression,
   Identifier,
   ImportTypeNode,
@@ -15,9 +16,11 @@ import type {
   PropertyAccessExpression,
   QualifiedName,
   TypeNode,
+  TypeParameterDeclaration,
 } from './typescript71/dist/ast/ast.js'
 import type { ElementFlags } from './typescript71/enums/elementFlags.js'
 import type { IndexKind } from './typescript71/enums/indexKind.js'
+import type { NodeBuilderFlags } from './typescript71/enums/nodeBuilderFlags.js'
 import type { ObjectFlags } from './typescript71/enums/objectFlags.js'
 import type { SignatureKind } from './typescript71/enums/signatureKind.js'
 import type { SymbolFlags } from './typescript71/enums/symbolFlags.js'
@@ -587,7 +590,7 @@ export type Checker = {
   /**
    * The name of the symbol, as code at `enclosingDeclaration` has to write it if that is given.
    *
-   * @throws {UnavailableError} On TypeScript 7.0, for a member of an interface with an `enclosingDeclaration` and the meaning `SymbolFlags.Value`.
+   * @throws {UnavailableError} On TypeScript 7.0, for a member of a global interface such as `PropertyDescriptor` with an `enclosingDeclaration` and the meaning `SymbolFlags.Value`.
    */
   symbolToString: (
     symbol: Symbol,
@@ -605,6 +608,63 @@ export type Checker = {
     enclosingDeclaration?: Node,
     flags?: TypeFormatFlags,
   ) => string
+  /** Writes the type as syntax. The nodes this and the methods below build belong to no file: their positions are -1 and they have no text. */
+  typeToTypeNode: (
+    type: Type,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => TypeNode | undefined
+  /** Writes the signature as a declaration of the given kind, such as `SyntaxKind.MethodSignature`. */
+  signatureToSignatureDeclaration: (
+    signature: Signature,
+    kind: SyntaxKind,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => Node | undefined
+  /**
+   * The name of the symbol as syntax, qualified as code at `enclosingDeclaration` has to write it if that is given.
+   *
+   * @throws {UnavailableError} On TypeScript 7.0, under the same condition as `symbolToString`.
+   */
+  symbolToEntityName: (
+    symbol: Symbol,
+    meaning: SymbolFlags,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => EntityName | undefined
+  /**
+   * Like `symbolToEntityName`, but as an expression, such as `Color['Light Blue']`.
+   *
+   * @throws {UnavailableError} On TypeScript 7.0, under the same condition as `symbolToString`.
+   */
+  symbolToExpression: (
+    symbol: Symbol,
+    meaning: SymbolFlags,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => Expression | undefined
+  /** @throws {UnavailableError} On TypeScript 7.0, for a parameter without a declaration. */
+  symbolToParameterDeclaration: (
+    symbol: Symbol,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => ParameterDeclaration | undefined
+  /** The type parameters of a class, an interface, a type alias or a function, and `undefined` if there are none. */
+  symbolToTypeParameterDeclarations: (
+    symbol: Symbol,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => readonly TypeParameterDeclaration[] | undefined
+  typeParameterToDeclaration: (
+    parameter: TypeParameter,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => TypeParameterDeclaration | undefined
+  indexInfoToIndexSignatureDeclaration: (
+    info: IndexInfo,
+    enclosingDeclaration?: Node,
+    flags?: NodeBuilderFlags,
+  ) => IndexSignatureDeclaration | undefined
 }
 
 export type CheckerMethod = keyof Checker

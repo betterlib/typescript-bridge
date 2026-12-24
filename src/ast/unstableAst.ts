@@ -34,6 +34,11 @@ export const createUnstableAst = (module: UnstableAstModule) => {
     SyntaxKind as unknown as EnumObject,
     SyntaxKind.Unknown,
   )
+  const foreignSyntaxKindOf = createEnumTranslator(
+    SyntaxKind as unknown as EnumObject,
+    module.SyntaxKind,
+    module.SyntaxKind.Unknown as number,
+  )
   const nodeFlagsOf = createFlagTranslator(
     module.NodeFlags,
     NodeFlags as unknown as EnumObject,
@@ -87,8 +92,7 @@ export const createUnstableAst = (module: UnstableAstModule) => {
       getLineStarts: (sourceFile) => (sourceFile as UnstableSourceFile).getLineStarts(),
     },
   })
-  const foreignSyntaxKind = (name: keyof typeof SyntaxKind) => module.SyntaxKind[name] as number
-  return { ...ast, syntaxKindOf, foreignSyntaxKind }
+  return { ...ast, syntaxKindOf, foreignSyntaxKindOf }
 }
 
 export type UnstableAst = ReturnType<typeof createUnstableAst>

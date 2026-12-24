@@ -1,4 +1,9 @@
-import type { Checker, Symbol as CheckerSymbol } from '../checker'
+import {
+  type Checker,
+  type CheckerMethod,
+  type Symbol as CheckerSymbol,
+  UnavailableError,
+} from '../checker'
 import {
   isExternalModuleReference,
   isImportDeclaration,
@@ -16,19 +21,29 @@ import {
 } from '../typescript71/dist/ast/index.js'
 import { SymbolFlags } from '../typescript71/enums/symbolFlags.js'
 
-type NameOptions = {
+type ChainOptions = {
   meaning: SymbolFlags
-  /** Whether to write `Color['light blue']` as code would, rather than `Color.'light blue'`. */
-  isExpression: boolean
   /** Whether no aliases count but those of `import name = require('module')`. */
   onlyRequiredModules: boolean
+  /** The method that needs the name, for the error if there is none to give. */
+  asker: CheckerMethod
+}
+
+type NameOptions = ChainOptions & {
+  /** Whether to write `Color['light blue']` as code would, rather than `Color.'light blue'`. */
+  isExpression: boolean
 }
 
 type Alias = { readonly symbol: CheckerSymbol; readonly target: CheckerSymbol }
 
 type Queries = Pick<
   Checker,
-  'getAliasedSymbol' | 'getSymbolAtLocation' | 'getSymbolOfNode' | 'resolveName'
+  | 'getAliasedSymbol'
+  | 'getDeclaredTypeOfSymbol'
+  | 'getSymbolAtLocation'
+  | 'getSymbolOfNode'
+  | 'getTypeOfSymbol'
+  | 'resolveName'
 >
 
 const isModuleSymbol = (symbol: CheckerSymbol) =>
@@ -96,6 +111,7 @@ const isMember = (symbol: CheckerSymbol) =>
 export const createAccessibleNames = (
   nameOf: (symbol: CheckerSymbol, isExpression: boolean) => string,
   checker: Queries,
+  version: string,
 ) => {
   const knownAliases = new WeakMap<Node, readonly Alias[]>()
   const aliasesIn = (scope: { readonly statements: readonly Statement[] } & Node) => {
@@ -132,26 +148,46 @@ export const createAccessibleNames = (
    * Whether the plain name of a symbol leads to it, from inside its own namespace or from anywhere.
    * In its own namespace, an exported value has a local symbol that stands in for it.
    */
-  const scopeOf = (symbol: CheckerSymbol, node: Node) => {
-    if (isMember(symbol) || (symbol.flags & SymbolFlags.EnumMember) !== 0) return undefined
+  const scopeOf = (symbol: CheckerSymbol, node: Node | undefined) => {
+    if (node === undefined || isMember(symbol) || (symbol.flags & SymbolFlags.EnumMember) !== 0)
+      return undefined
     const found = checker.resolveName(symbol.escapedName, SymbolFlags.All, node, false)
     if (found === undefined || !declaresSame(found, symbol)) return undefined
     return found !== symbol && found.getExportSymbol() === symbol ? 'namespace' : 'anywhere'
   }
 
-  const containerOf = (symbol: CheckerSymbol, meaning: SymbolFlags) => {
+  /** The global variable that values are read from in place of its interface, such as `Symbol` for `SymbolConstructor`. */
+  const globalVariableOf = (container: CheckerSymbol, asker: CheckerMethod) => {
+    const { escapedName, flags } = container
+    if ((flags & SymbolFlags.Interface) === 0 || (flags & SymbolFlags.Value) !== 0) return undefined
+    const global = checker.resolveName(escapedName, SymbolFlags.Type, undefined, false)
+    if (global === undefined || !declaresSame(global, container)) return undefined
+    const name = escapedName.replace(/Constructor$/, '')
+    const variable = checker.resolveName(name, SymbolFlags.Value, undefined, false)
+    const isOfInterface =
+      variable !== undefined &&
+      checker.getTypeOfSymbol(variable) === checker.getDeclaredTypeOfSymbol(global)
+    if (isOfInterface) return variable
+    // Another variable may still have that type, and there is no way to list the global ones.
+    throw new UnavailableError(`checker.${asker}`, version)
+  }
+
+  const containerOf = (symbol: CheckerSymbol, { meaning, asker }: ChainOptions) => {
     const parent = symbol.getParent()
     if (parent === undefined || (symbol.flags & SymbolFlags.TypeParameter) !== 0) return undefined
+    const isGlobalAugmentation = parent.escapedName === '__global'
+    if (isGlobalAugmentation) return undefined
     const isLiteral = (parent.flags & (SymbolFlags.TypeLiteral | SymbolFlags.ObjectLiteral)) !== 0
-    if (!isLiteral) return parent
+    if (!isLiteral)
+      return (meaning === SymbolFlags.Value ? globalVariableOf(parent, asker) : undefined) ?? parent
     return (meaning & SymbolFlags.Value) !== 0 ? variableOf(parent, checker) : undefined
   }
 
   /** The names that lead to a symbol. There are none for a module that nothing in scope stands for. */
   const chainOf = (
     symbol: CheckerSymbol,
-    node: Node,
-    options: NameOptions,
+    node: Node | undefined,
+    options: ChainOptions,
     isContainer: boolean,
   ): readonly CheckerSymbol[] => {
     const isModule = isModuleSymbol(symbol)
@@ -161,11 +197,11 @@ export const createAccessibleNames = (
     const alias = aliasOf(symbol, node, options.onlyRequiredModules)
     if (alias !== undefined) return [alias]
     if (isModule) return isContainer ? [] : [symbol]
-    const container = containerOf(symbol, options.meaning)
+    const container = containerOf(symbol, options)
     return [...(container === undefined ? [] : chainOf(container, node, options, true)), symbol]
   }
 
-  return (symbol: CheckerSymbol, node: Node, options: NameOptions) => {
+  const nameAt = (symbol: CheckerSymbol, node: Node, options: NameOptions) => {
     const { isExpression } = options
     const [first = symbol, ...members] = chainOf(symbol, node, options, false)
     return members.reduce(
@@ -177,5 +213,12 @@ export const createAccessibleNames = (
       },
       nameOf(first, isExpression),
     )
+  }
+
+  return {
+    nameAt,
+    /** The symbols whose names, joined by dots, lead to a symbol from a node, or from outside of everything without one. */
+    chainAt: (symbol: CheckerSymbol, node: Node | undefined, options: ChainOptions) =>
+      chainOf(symbol, node, options, false),
   }
 }

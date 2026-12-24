@@ -204,7 +204,30 @@ export const createClassicAst = (ts: ClassicAstTypeScript) => {
     return index === 0 ? node.parent.pos : (siblings?.[index - 1]?.end ?? node.pos)
   }
 
-  const childOf = (node: ForeignNode, kind: SyntaxKind, property: string): unknown => {
+  // To build `(A | B)[]`, classic factories put the parentheses into the tree, where 7.1 leaves them to the printer.
+  // Those copied from a declaration stay, and only they lead back to a node with a position.
+  const isAddedParentheses = (value: unknown): value is ClassicNode => {
+    let node = value as ClassicNode
+    if (syntaxKindOf(node.kind) !== SyntaxKind.ParenthesizedType) return false
+    while (node.original !== undefined) node = node.original as ClassicNode
+    return node.pos < 0
+  }
+  const withoutAddedParentheses = (value: unknown): unknown => {
+    if (typeof value !== 'object' || value === null) return value
+    if (Array.isArray(value)) {
+      const { pos, end } = value as unknown as ForeignNode
+      return synthesizedArray(value.map(withoutAddedParentheses) as ForeignNode[], pos, end)
+    }
+    return isAddedParentheses(value) ? withoutAddedParentheses(value.type) : value
+  }
+
+  const childOf = (node: ForeignNode, kind: SyntaxKind, property: string) => {
+    const child = ownChildOf(node, kind, property)
+    const isBuilt = node.pos < 0
+    return isBuilt ? withoutAddedParentheses(child) : child
+  }
+
+  const ownChildOf = (node: ForeignNode, kind: SyntaxKind, property: string): unknown => {
     const classic = node as ClassicNode
     switch (kind) {
       // Classic nodes keep `?` and `!` in separate properties that 7.1 merges into `postfixToken`.
@@ -251,6 +274,8 @@ export const createClassicAst = (ts: ClassicAstTypeScript) => {
     (node.isUnterminated ? TokenFlags.Unterminated : 0)
 
   const isSingleQuoted = (node: ForeignNode) => {
+    const isBuilt = node.pos < 0
+    if (isBuilt) return (node as ClassicNode).singleQuote === true
     let sourceFile: ForeignNode = node
     while (sourceFile.parent !== undefined) sourceFile = sourceFile.parent
     const text = (sourceFile as ClassicNode).text

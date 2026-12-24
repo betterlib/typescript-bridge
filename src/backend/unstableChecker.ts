@@ -41,7 +41,8 @@ import { createAccessibleNames } from './accessibleSymbolName'
 import { aliasedFlags } from './aliasedFlags'
 import { awaitedTypeOf } from './awaitedTypeOf'
 import { createCheckerMethods } from './createCheckerMethods'
-import { createMethodLookup } from './createMethodLookup'
+import { createMethodLookup, type MethodLookup } from './createMethodLookup'
+import { createNodeBuilders } from './createNodeBuilders'
 import { createTypeTests, type TypeTests } from './createTypeTests'
 import { createWrapperPairs, type WrapperPairs } from './createWrapperPairs'
 import { declaredSymbol } from './declaredSymbol'
@@ -156,6 +157,7 @@ export type UnstableCheckerModule = {
   ElementFlags: EnumObject
   SignatureKind: EnumObject
   TypePredicateKind: EnumObject
+  NodeBuilderFlags: EnumObject
 }
 
 // Methods 7.0's checker lacks that the wrapper rebuilds from the ones it has.
@@ -184,6 +186,12 @@ const emulatedMethods = [
   'isOptionalParameter',
   'signatureToString',
   'getFullyQualifiedName',
+  'symbolToEntityName',
+  'symbolToExpression',
+  'symbolToParameterDeclaration',
+  'symbolToTypeParameterDeclarations',
+  'typeParameterToDeclaration',
+  'indexInfoToIndexSignatureDeclaration',
   'getRootSymbols',
   'symbolToString',
   'getAwaitedType',
@@ -546,7 +554,7 @@ export const createUnstableChecker = (
     const isLateBound = (symbols.unwrap(symbol).checkFlags & lateBoundFlag) !== 0
     return writtenSymbolName(symbol, { isLateBound, isExpression })
   }
-  const accessibleNames = lazy(() => createAccessibleNames(nameOnItsOwn, methods))
+  const accessibleNames = lazy(() => createAccessibleNames(nameOnItsOwn, methods, version))
 
   const qualifiedName = (symbol: CheckerSymbol): string => {
     const parent = symbol.getParent()
@@ -565,15 +573,11 @@ export const createUnstableChecker = (
     if (enclosingDeclaration === undefined || has(SymbolFormatFlags.DoNotIncludeSymbolChain))
       return nameOnItsOwn(symbol, isExpression)
 
-    const isOfInterface = ((symbol.getParent()?.flags ?? 0) & SymbolFlags.Interface) !== 0
-    // Here 7.1 looks for a variable of that interface, such as `Symbol` for `SymbolConstructor`.
-    if (meaning === SymbolFlags.Value && isOfInterface)
-      throw new UnavailableError('checker.symbolToString', version)
-
-    const name = accessibleNames()(symbol, enclosingDeclaration, {
+    const name = accessibleNames().nameAt(symbol, enclosingDeclaration, {
       meaning,
       isExpression,
       onlyRequiredModules: has(SymbolFormatFlags.UseOnlyExternalAliasing),
+      asker: 'symbolToString',
     })
     const isFile = symbol.declarations.some(({ kind }) => kind === SyntaxKind.SourceFile)
     if (!isExpression || !isFile || name !== symbol.name) return name
@@ -592,14 +596,14 @@ export const createUnstableChecker = (
     const isArrow = (flags & TypeFormatFlags.WriteArrowStyleSignature) !== 0
     const kind = signature.isConstruct
       ? isArrow
-        ? 'ConstructorType'
-        : 'ConstructSignature'
+        ? SyntaxKind.ConstructorType
+        : SyntaxKind.ConstructSignature
       : isArrow
-        ? 'FunctionType'
-        : 'CallSignature'
+        ? SyntaxKind.FunctionType
+        : SyntaxKind.CallSignature
     const node = unstable('signatureToSignatureDeclaration')(
       signatures.unwrap(signature),
-      ast.foreignSyntaxKind(kind),
+      ast.foreignSyntaxKindOf(kind),
       enclosingDeclaration && ast.unwrap(enclosingDeclaration),
       (flags & TypeFormatFlags.NodeBuilderFlagsMask) |
         NodeBuilderFlags.IgnoreErrors |
@@ -748,6 +752,14 @@ export const createUnstableChecker = (
         methods,
       ),
     isTupleTypeTarget: (type) => type.isTupleTypeTarget(),
+    ...createNodeBuilders(
+      {
+        chainAt: (symbol, node, options) => accessibleNames().chainAt(symbol, node, options),
+        nameOf: (symbol) => nameOnItsOwn(symbol, false),
+      },
+      () => methods,
+      version,
+    ),
     isUnknownSignature,
     typePredicateToString: ({ kind, parameterName, type }, enclosingDeclaration, flags) => {
       const isAssertion =
@@ -766,8 +778,22 @@ export const createUnstableChecker = (
   // that 7.1 grew from, so the flags pass through.
   const sameFlags = (flags: number) => flags
 
+  // Without a node to send, 7.0 answers with something too short to be one, and its client fails to decode that.
+  const nodeOrNothing: MethodLookup =
+    (method) =>
+    (...args) => {
+      try {
+        return unstable(method)(...args)
+      } catch (error) {
+        if (error instanceof RangeError) return undefined
+        throw error
+      }
+    }
+  const buildsNode = (method: string) =>
+    method === 'typeToTypeNode' || method === 'signatureToSignatureDeclaration'
+
   const methods = createCheckerMethods(
-    unstable,
+    (method) => (buildsNode(method) ? nodeOrNothing(method) : unstable(method)),
     {
       toForeign: {
         node: ast.unwrap,
@@ -778,6 +804,10 @@ export const createUnstableChecker = (
         typeFlags: createFlagTranslator(TypeFlags, module.TypeFlags),
         typeFormatFlags: sameFlags,
         symbolFormatFlags: sameFlags,
+        nodeBuilderFlags: createFlagTranslator(NodeBuilderFlags, module.NodeBuilderFlags),
+        syntaxKind: ast.foreignSyntaxKindOf,
+        // Only `indexInfoToIndexSignatureDeclaration` takes one, which 7.0 does not have.
+        indexInfo: (info: IndexInfo) => info,
       },
       fromForeign: {
         symbol: toSymbol,
@@ -785,6 +815,7 @@ export const createUnstableChecker = (
         signature: toSignature,
         indexInfo: toIndexInfo,
         typePredicate: toTypePredicate,
+        node: ast.wrapBuilt,
       },
     },
     { ...adjusted, ...handwritten },

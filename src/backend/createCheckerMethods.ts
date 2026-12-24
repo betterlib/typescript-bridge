@@ -44,15 +44,17 @@ export const createCheckerMethods = (
       case 'type':
       case 'signature':
         return toForeign[kind] as AnyConvert
-      // Only nodes and flags can be left out.
+      // Nodes and flags can be left out.
       default:
         return unlessUndefined(toForeign[kind] as AnyConvert)
     }
   }
   const resultConverter = (kind: ResultKind): AnyConvert => {
     if (kind === 'value') return unchanged
-    const convert = fromForeign[kind.replace(/\?$|\[\]$/, '') as ObjectKind] as AnyConvert
-    if (kind.endsWith('[]')) return (list) => (list as readonly unknown[]).map(convert)
+    const convertItem = fromForeign[kind.replace(/(\[\])?\??$/, '') as ObjectKind] as AnyConvert
+    const convert: AnyConvert = kind.includes('[]')
+      ? (list) => (list as readonly unknown[]).map(convertItem)
+      : convertItem
     return kind.endsWith('?') ? unlessUndefined(convert) : convert
   }
   const forwarded = Object.fromEntries(

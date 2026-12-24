@@ -13,6 +13,7 @@ import { ModifierFlags } from '../typescript71/enums/modifierFlags.js'
 import type { NodeFlags } from '../typescript71/enums/nodeFlags.js'
 import type { ScriptKind } from '../typescript71/enums/scriptKind.js'
 import { SyntaxKind } from '../typescript71/enums/syntaxKind.js'
+import { toDetachedTree } from './toDetachedTree'
 
 /** A syntax node of another TypeScript version: a classic `ts.Node` or a 7.0 remote node. */
 export type ForeignNode = {
@@ -506,6 +507,8 @@ export const createForeignAst = (adapter: ForeignAstAdapter) => {
 
   return {
     wrap: (foreign: ForeignNode): Node => wrap(foreign),
+    /** Presents a tree that the installed checker built, which belongs to no file. */
+    wrapBuilt: (foreign: ForeignNode): Node => toDetachedTree(wrap(foreign)),
     wrapSourceFile: (foreign: ForeignNode) => wrap(foreign) as unknown as SourceFile,
     /** The foreign node behind a node this wrapper produced, for passing nodes back to the backend. */
     unwrap: (node: Node) => {

@@ -14,7 +14,11 @@ import type {
 } from '../checker'
 import { lazy } from '../lazy'
 import type { DocumentIdentifier } from '../program'
-import type { Declaration, Identifier } from '../typescript71/dist/ast/ast.js'
+import type {
+  Declaration,
+  Identifier,
+  TypeParameterDeclaration,
+} from '../typescript71/dist/ast/ast.js'
 import {
   isExportAssignment,
   isExportSpecifier,
@@ -25,6 +29,7 @@ import { CheckFlags } from '../typescript71/enums/checkFlags.js'
 import { ElementFlags } from '../typescript71/enums/elementFlags.js'
 import { IndexKind } from '../typescript71/enums/indexKind.js'
 import { ModifierFlags } from '../typescript71/enums/modifierFlags.js'
+import { NodeBuilderFlags } from '../typescript71/enums/nodeBuilderFlags.js'
 import { ObjectFlags } from '../typescript71/enums/objectFlags.js'
 import { SymbolFlags } from '../typescript71/enums/symbolFlags.js'
 import { SymbolFormatFlags } from '../typescript71/enums/symbolFormatFlags.js'
@@ -39,6 +44,7 @@ import { createTypeSource } from './createTypeSource'
 import { createTypeTests, type TypeTests } from './createTypeTests'
 import { createWrapperPairs, type WrapperPairs } from './createWrapperPairs'
 import { commentToString, type DisplayPart, tagTextToString } from './displayParts'
+import { functionTypeParametersOf } from './functionTypeParametersOf'
 import { hiddenTupleParameters } from './hiddenTupleParameters'
 import { isNamelessIn71 } from './isNamelessIn71'
 import { isReadonlySymbol } from './isReadonlySymbol'
@@ -525,6 +531,16 @@ export const createClassicChecker = (
     declaration: info.declaration === undefined ? undefined : (handleOf(info.declaration) as never),
   })
 
+  const toClassicIndexInfo = (info: IndexInfo): ClassicIndexInfo => {
+    const declaration = info.declaration?.resolve()
+    return {
+      keyType: types.unwrap(info.keyType),
+      type: types.unwrap(info.valueType),
+      isReadonly: info.isReadonly,
+      ...(declaration && { declaration: ast.unwrap(declaration) as ClassicNode }),
+    }
+  }
+
   const toTypePredicate = (predicate: ClassicTypePredicate): TypePredicate => ({
     kind: typePredicateKindOf(predicate.kind),
     parameterName: predicate.parameterName,
@@ -533,6 +549,7 @@ export const createClassicChecker = (
   })
 
   const toClassicTypeFormatFlags = createFlagTranslator(TypeFormatFlags, ts.TypeFormatFlags)
+  const toClassicNodeBuilderFlags = createFlagTranslator(NodeBuilderFlags, ts.NodeBuilderFlags)
   const toClassicPredicateKind = createEnumTranslator(TypePredicateKind, ts.TypePredicateKind, 0)
 
   const targetSymbolOf = (symbol: ClassicSymbol) => {
@@ -710,6 +727,23 @@ export const createClassicChecker = (
     getMemberInModuleExports: (symbol, name) =>
       toOptionalSymbol(classic('tryGetMemberInModuleExports')(name, symbols.unwrap(symbol))),
     getTypeArgumentsForResolvedSignature: typeArgumentsOf,
+    symbolToTypeParameterDeclarations: (symbol, enclosingDeclaration, flags) => {
+      const ofFunction = functionTypeParametersOf(symbol, methods)
+      const nodes =
+        ofFunction === undefined
+          ? (
+              classic('symbolToTypeParameterDeclarations')(
+                symbols.unwrap(symbol),
+                enclosingDeclaration && ast.unwrap(enclosingDeclaration),
+                flags && toClassicNodeBuilderFlags(flags),
+              ) as readonly ClassicNode[] | undefined
+            )?.map((node) => ast.wrapBuilt(node) as TypeParameterDeclaration)
+          : ofFunction.flatMap(
+              (parameter) =>
+                methods.typeParameterToDeclaration(parameter, enclosingDeclaration, flags) ?? [],
+            )
+      return nodes?.length ? nodes : undefined
+    },
     getUnknownType: () => addedType('getUnknownType', () => typeSource.keyword('unknown')),
     getBigIntType: () => addedType('getBigIntType', () => typeSource.keyword('bigint')),
     getNonPrimitiveType: () => addedType('getNonPrimitiveType', () => typeSource.keyword('object')),
@@ -744,6 +778,13 @@ export const createClassicChecker = (
         typeFlags: createFlagTranslator(TypeFlags, ts.TypeFlags),
         typeFormatFlags: toClassicTypeFormatFlags,
         symbolFormatFlags: createFlagTranslator(SymbolFormatFlags, ts.SymbolFormatFlags),
+        nodeBuilderFlags: toClassicNodeBuilderFlags,
+        syntaxKind: createEnumTranslator(
+          SyntaxKind,
+          ts.SyntaxKind,
+          ts.SyntaxKind.Unknown as number,
+        ),
+        indexInfo: toClassicIndexInfo,
       },
       fromForeign: {
         symbol: toSymbol,
@@ -751,6 +792,7 @@ export const createClassicChecker = (
         signature: toSignature,
         indexInfo: toIndexInfo,
         typePredicate: toTypePredicate,
+        node: ast.wrapBuilt,
       },
     },
     handwritten,

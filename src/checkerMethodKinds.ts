@@ -8,8 +8,10 @@ import type {
   TypePredicate,
 } from './checker'
 import type { Node } from './typescript71/dist/ast/ast.js'
+import type { NodeBuilderFlags } from './typescript71/enums/nodeBuilderFlags.js'
 import type { SymbolFlags } from './typescript71/enums/symbolFlags.js'
 import type { SymbolFormatFlags } from './typescript71/enums/symbolFormatFlags.js'
+import type { SyntaxKind } from './typescript71/enums/syntaxKind.js'
 import type { TypeFlags } from './typescript71/enums/typeFlags.js'
 import type { TypeFormatFlags } from './typescript71/enums/typeFormatFlags.js'
 
@@ -23,17 +25,23 @@ type ArgumentKindOf<T> = [T] extends [Node]
       ? 'type'
       : [T] extends [Signature]
         ? 'signature'
-        : Same<T, SymbolFlags> extends true
-          ? 'symbolFlags'
-          : Same<T, TypeFlags> extends true
-            ? 'typeFlags'
-            : Same<T, TypeFormatFlags> extends true
-              ? 'typeFormatFlags'
-              : Same<T, SymbolFormatFlags> extends true
-                ? 'symbolFormatFlags'
-                : 'value'
+        : [T] extends [IndexInfo]
+          ? 'indexInfo'
+          : Same<T, SymbolFlags> extends true
+            ? 'symbolFlags'
+            : Same<T, TypeFlags> extends true
+              ? 'typeFlags'
+              : Same<T, TypeFormatFlags> extends true
+                ? 'typeFormatFlags'
+                : Same<T, SymbolFormatFlags> extends true
+                  ? 'symbolFormatFlags'
+                  : Same<T, NodeBuilderFlags> extends true
+                    ? 'nodeBuilderFlags'
+                    : Same<T, SyntaxKind> extends true
+                      ? 'syntaxKind'
+                      : 'value'
 
-export type ObjectKind = 'symbol' | 'type' | 'signature' | 'indexInfo' | 'typePredicate'
+export type ObjectKind = 'symbol' | 'type' | 'signature' | 'indexInfo' | 'typePredicate' | 'node'
 
 type ObjectKindOf<T> = [T] extends [CheckerSymbol]
   ? 'symbol'
@@ -45,7 +53,9 @@ type ObjectKindOf<T> = [T] extends [CheckerSymbol]
         ? 'indexInfo'
         : [T] extends [TypePredicate]
           ? 'typePredicate'
-          : never
+          : [T] extends [Node]
+            ? 'node'
+            : never
 
 type ResultKindOf<T> = [T] extends [
   | string
@@ -60,7 +70,9 @@ type ResultKindOf<T> = [T] extends [
       ? 'value'
       : `${ObjectKindOf<Item>}[]`
     : undefined extends T
-      ? `${ObjectKindOf<NonNullable<T>>}?`
+      ? NonNullable<T> extends readonly (infer Item)[]
+        ? `${ObjectKindOf<Item>}[]?`
+        : `${ObjectKindOf<NonNullable<T>>}?`
       : ObjectKindOf<T>
 
 // Mapping over a type parameter is what keeps the result a tuple.
@@ -184,6 +196,29 @@ export const checkerMethodKinds = {
   },
   signatureToString: { args: ['signature', 'node', 'typeFormatFlags'], result: 'value' },
   typePredicateToString: { args: ['value', 'node', 'typeFormatFlags'], result: 'value' },
+  typeToTypeNode: { args: ['type', 'node', 'nodeBuilderFlags'], result: 'node?' },
+  signatureToSignatureDeclaration: {
+    args: ['signature', 'syntaxKind', 'node', 'nodeBuilderFlags'],
+    result: 'node?',
+  },
+  symbolToEntityName: {
+    args: ['symbol', 'symbolFlags', 'node', 'nodeBuilderFlags'],
+    result: 'node?',
+  },
+  symbolToExpression: {
+    args: ['symbol', 'symbolFlags', 'node', 'nodeBuilderFlags'],
+    result: 'node?',
+  },
+  symbolToParameterDeclaration: { args: ['symbol', 'node', 'nodeBuilderFlags'], result: 'node?' },
+  symbolToTypeParameterDeclarations: {
+    args: ['symbol', 'node', 'nodeBuilderFlags'],
+    result: 'node[]?',
+  },
+  typeParameterToDeclaration: { args: ['type', 'node', 'nodeBuilderFlags'], result: 'node?' },
+  indexInfoToIndexSignatureDeclaration: {
+    args: ['indexInfo', 'node', 'nodeBuilderFlags'],
+    result: 'node?',
+  },
 } as const satisfies { readonly [Method in CheckerMethod]: MethodKinds<Checker[Method]> }
 
 type Kinds = (typeof checkerMethodKinds)[CheckerMethod]

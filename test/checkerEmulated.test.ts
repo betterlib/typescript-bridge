@@ -179,7 +179,7 @@ describe('symbols of TypeScript 7.0', () => {
   )
 
   it('have the same accessible names, except for interface members as values', () => {
-    const interfaceMembers = ['iterator', 'member', 'added', 'length', 'more']
+    const interfaceMembers = ['added', 'length']
     answers.forEach(({ node, name, accessibleNames }, index) => {
       const known = expected[index]?.accessibleNames.map((answer, position) => {
         const isMemberAsValue = interfaceMembers.includes(name) && position % 4 === 1
