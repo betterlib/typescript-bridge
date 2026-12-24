@@ -15,9 +15,8 @@ type FileDiagnostics = (
  * A compiled program, with the method names and results of TypeScript 7.1's `Program`.
  *
  * Release it with `dispose()` or a `using` declaration once it is no longer needed.
- * Closing the API that created it disposes it too. After that every method throws, except
- * `getCurrentDirectory`, `getCanonicalFileName` and `getNewLine`, which keep answering as in
- * TypeScript 7.1, so that a program can still be the host that formats its diagnostics.
+ * Closing the API that created it disposes it too.
+ * After that every method throws, except `getCurrentDirectory`, `getCanonicalFileName` and `getNewLine`, which keep answering as in TypeScript 7.1, so that the program can still be the host that formats its diagnostics.
  */
 export type Program = {
   getCurrentDirectory: () => string
@@ -47,7 +46,7 @@ export type Program = {
   /** Whether the file is part of TypeScript's own library, such as `lib.es5.d.ts`. */
   isSourceFileDefaultLibrary: (file: SourceFile) => boolean
   getSyntacticDiagnostics: FileDiagnostics
-  /** Diagnostics from binding names to their declarations, such as duplicate ones. The semantic diagnostics include them. */
+  /** Diagnostics from binding names to their declarations, such as duplicate ones. The semantic diagnostics include those that no comment such as `@ts-ignore` suppresses. */
   getBindDiagnostics: FileDiagnostics
   getSemanticDiagnostics: FileDiagnostics
   getSuggestionDiagnostics: FileDiagnostics

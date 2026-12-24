@@ -268,8 +268,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
         currentDirectory,
       }),
     )
-    // Binding a file alone leaves the checker and the other files unbound, so callers that only
-    // read the AST do not pay for them.
+    // Binding a file alone leaves the checker and the other files unbound, so callers that only read the AST do not pay for them.
     const bound = (sourceFile: ClassicSourceFile) => {
       ts.bindSourceFile(sourceFile, program.getCompilerOptions())
       return sourceFile
