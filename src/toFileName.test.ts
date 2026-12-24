@@ -21,6 +21,13 @@ describe('toFileName', () => {
     )
   })
 
+  it('keeps a leading double slash', () => {
+    expect(toFileName('//server/share/sub/../a.ts', currentDirectory)).toBe('//server/share/a.ts')
+    expect(toFileName({ uri: 'file://server/share/sub/../a.ts' }, currentDirectory)).toBe(
+      '//server/share/a.ts',
+    )
+  })
+
   it('leaves virtual names alone', () => {
     expect(toFileName('^/untitled/../a.ts', currentDirectory)).toBe('^/untitled/../a.ts')
   })
