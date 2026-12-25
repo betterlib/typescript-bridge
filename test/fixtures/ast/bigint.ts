@@ -1,0 +1,17 @@
+export const bigints = [
+  /* 0xFFn _ */ 0n,
+  42n,
+  1_000n,
+  0xFFn,
+  0XFFn,
+  0b1n,
+  0B1n,
+  0o7n,
+  0O7n,
+  0xF_Fn,
+  0XF_Fn,
+  0b1_0n,
+  0B1_0n,
+  0o7_1n,
+  0O7_1n,
+]
