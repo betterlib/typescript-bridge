@@ -70,6 +70,30 @@ export type {
   ReadConfigFileResponse,
   TypeAcquisition,
 } from './program'
+export {
+  isBigIntLiteralType,
+  isBooleanLiteralType,
+  isClassOrInterfaceType,
+  isConditionalType,
+  isErrorType,
+  isIndexedAccessType,
+  isIndexType,
+  isIntersectionType,
+  isIntrinsicType,
+  isLiteralType,
+  isNumberLiteralType,
+  isObjectType,
+  isStringLiteralType,
+  isStringMappingType,
+  isSubstitutionType,
+  isTemplateLiteralType,
+  isTupleType,
+  isTupleTypeTarget,
+  isTypeParameter,
+  isTypeReference,
+  isUnionType,
+  isUniqueESSymbolType,
+} from './typeGuards'
 export type { FormatDiagnosticsHost } from './typescript71/dist/api/diagnosticFormatter.js'
 export {
   flattenDiagnosticMessage,

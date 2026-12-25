@@ -92,7 +92,7 @@ With `approximation: 'error'`, an option you set explicitly that cannot be honor
 
 ### Syntax trees and the checker
 
-`program.getSourceFile()` returns TypeScript 7.1's AST on every backend, and `typescript-bridge/ast` exports 7.1's node guards, visitors and `SyntaxKind`. `program.getProject().checker` is TypeScript 7.1's checker, with symbols, types and signatures in 7.1's shape and 7.1's flag values.
+`program.getSourceFile()` returns TypeScript 7.1's AST on every backend, and `typescript-bridge/ast` exports 7.1's node guards, visitors and `SyntaxKind`. `program.getProject().checker` is TypeScript 7.1's checker, with symbols, types and signatures in 7.1's shape and 7.1's flag values. The type guard functions of 7.1, such as `isUnionType`, are exported from `typescript-bridge/sync` and `typescript-bridge/async`.
 
 ```ts
 import { isIdentifier, type Node } from 'typescript-bridge/ast'
