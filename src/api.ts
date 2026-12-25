@@ -215,6 +215,9 @@ export class API {
    */
   parseJsonConfigFileContent(json: unknown, options: JsonConfigFileLocation): ParsedCommandLine {
     this.guard.ensureAlive()
+    if ((options.configDirectory === undefined) === (options.configFileName === undefined)) {
+      throw new TypeError('exactly one of configDirectory or configFileName is required')
+    }
     return this.backend.parseJsonConfigFileContent(json, options)
   }
 

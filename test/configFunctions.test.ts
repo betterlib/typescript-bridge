@@ -122,6 +122,22 @@ describe.each(olderVersions)('on TypeScript %s, as on 7.1', (version) => {
 })
 
 describe.each([...olderVersions, '7.1'])('on TypeScript %s', (version) => {
+  it('requires exactly one location when parsing JSON from JavaScript', () => {
+    using api = openAPI(version)
+    const invalidLocations: unknown[] = [
+      {},
+      { configDirectory: project, configFileName: 'tsconfig.json' },
+    ]
+    for (const location of invalidLocations) {
+      expect(() => api.parseJsonConfigFileContent({}, location as JsonConfigFileLocation)).toThrow(
+        expect.objectContaining({
+          name: 'TypeError',
+          message: 'exactly one of configDirectory or configFileName is required',
+        }),
+      )
+    }
+  })
+
   it('leaves the JSON it is given and the file of the same name alone', () => {
     using api = openAPI(version)
     const json = { files: ['deep/c.ts'] }
