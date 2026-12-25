@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
 import { absolutizePaths } from '../absolutizePaths'
 import { adaptConfigJson } from '../adaptConfigJson'
 import type { ForeignNode } from '../ast/createForeignAst'
@@ -102,6 +103,9 @@ const virtualConfigArtifacts = [
   18003, // No inputs were found in config file.
 ]
 
+// The common source directory of '{0}' is '{1}'. The 'rootDir' setting must be explicitly set.
+const commonSourceDirectoryDiffers = 5011
+
 // The root value of a '{0}' file must be an object.
 const rootNotAnObject = 5092
 
@@ -153,7 +157,7 @@ export const createUnstableBackend = (
   })
   // Unpredictable, so a generated config never shadows a real file of the same name.
   const nextConfigName = (directory = currentDirectory) =>
-    `${toFileName('.', directory)}/__typescript_bridge_${randomUUID()}__.tsconfig.json`
+    toFileName(`__typescript_bridge_${randomUUID()}__.tsconfig.json`, directory)
 
   /**
    * Opens tsconfig files as projects, in order, with the snapshot that keeps them alive.
@@ -252,7 +256,7 @@ export const createUnstableBackend = (
       ...rest
     }: CompilerOptions & { pathsBasePath?: unknown } = options
     // 7.0's parseConfigFile leaves `paths` relative to the tsconfig's directory, but the
-    // generated tsconfig sits in the current directory.
+    // generated options sit in the current directory.
     const withPathsResolved =
       rest.paths !== undefined && typeof pathsBasePath === 'string'
         ? { ...rest, paths: absolutizePaths(rest.paths, pathsBasePath) }
@@ -260,14 +264,24 @@ export const createUnstableBackend = (
     const prepared = prepareConfigJson(withPathsResolved, defaults)
     probe(prepared.json)
     const adapted = adaptConfigJson(prepared.json, prepared.defaultKeys, support)
-    const configName = nextConfigName()
+    // As in 7.1, relative paths in the options start at the current directory, while `@types`
+    // and the default `rootDir` are looked up from the tsconfig that the options came from.
+    const optionsName = nextConfigName()
+    const configName = configFilePath
+      ? nextConfigName(dirname(toFileName(configFilePath, currentDirectory)))
+      : nextConfigName()
+    const generatedNames = [optionsName, configName]
+    virtualConfigs.set(optionsName, JSON.stringify({ compilerOptions: adapted.json }))
     virtualConfigs.set(
       configName,
       JSON.stringify({
-        compilerOptions: adapted.json,
+        extends: optionsName,
         files: rootFiles.map((file) => toFileName(file, currentDirectory)),
       }),
     )
+    const deleteGeneratedConfigs = () => {
+      for (const name of generatedNames) virtualConfigs.delete(name)
+    }
     const {
       snapshot,
       projects: [project],
@@ -275,16 +289,35 @@ export const createUnstableBackend = (
       try {
         return openProjects([configName], { invalidateAll: true })
       } catch (error) {
-        virtualConfigs.delete(configName)
+        deleteGeneratedConfigs()
         throw error
       }
     })()
     const guard = createDisposeGuard('program')
     const native = project.program
     const { alive } = guard
+    const isGenerated = ({ fileName }: Diagnostic) =>
+      fileName !== undefined && generatedNames.includes(fileName)
+    // 7.1 has no file for the options: it reports errors about them without a location, and
+    // where 7.0 names the tsconfig, it leaves the path empty or names the caller's own.
+    const withoutGeneratedConfig = (diagnostic: Diagnostic): Diagnostic => {
+      const { messageChain, relatedInformation } = diagnostic
+      const related = relatedInformation?.filter((information) => !isGenerated(information))
+      return withoutUndefined({
+        ...(isGenerated(diagnostic) ? withoutLocation(diagnostic) : diagnostic),
+        text: diagnostic.text
+          .replaceAll(configName, '')
+          .replaceAll(basename(configName), basename(configFilePath ?? '')),
+        messageChain: messageChain?.map(withoutGeneratedConfig),
+        relatedInformation: related?.length ? related.map(withoutGeneratedConfig) : undefined,
+      })
+    }
     // TypeScript 7.0 sends neither positions nor source lines.
     const located = (diagnostics: readonly Diagnostic[]) =>
-      locateDiagnostics(diagnostics, (fileName) => native.getSourceFile(fileName)?.text)
+      locateDiagnostics(
+        diagnostics.map(withoutGeneratedConfig),
+        (fileName) => native.getSourceFile(fileName)?.text,
+      )
     const perFile =
       (method: FileDiagnostics) => (file?: DocumentIdentifier | readonly DocumentIdentifier[]) => {
         guard.ensureAlive()
@@ -295,23 +328,6 @@ export const createUnstableBackend = (
           files.flatMap((one: DocumentIdentifier) => method(toFileName(one, currentDirectory))),
         )
       }
-    // Errors about options point into the generated tsconfig. 7.1 has no file for them
-    // and reports them without a location.
-    const withoutGeneratedLocation = (diagnostic: Diagnostic): Diagnostic => {
-      if (diagnostic.fileName !== configName) return diagnostic
-      const { fileName: _, messageChain, relatedInformation, ...rest } = diagnostic
-      return {
-        ...rest,
-        pos: -1,
-        end: -1,
-        ...(messageChain === undefined
-          ? {}
-          : { messageChain: messageChain.map(withoutGeneratedLocation) }),
-        ...(relatedInformation === undefined
-          ? {}
-          : { relatedInformation: relatedInformation.map(withoutGeneratedLocation) }),
-      }
-    }
     const configParsingErrors = () =>
       native
         .getConfigFileParsingDiagnostics()
@@ -323,22 +339,27 @@ export const createUnstableBackend = (
       if (!guard.markDisposed()) return
       livePrograms.delete(program)
       snapshot.dispose()
-      virtualConfigs.delete(configName)
+      deleteGeneratedConfigs()
     }
-    // The generated tsconfig gives 7.0 a config file, so it accepts `incremental` without
-    // one. TypeScript 7.1 and earlier report TS5074 here, so the program reports it too.
-    const incrementalWithoutConfig =
-      configFilePath === undefined &&
-      rest.incremental === true &&
-      rest.tsBuildInfoFile === undefined &&
-      rest.outFile === undefined
-        ? [
-            configError(
-              5074,
-              "Option '--incremental' can only be specified using tsconfig, emitting to single file or when option '--tsBuildInfoFile' is specified.",
-            ),
-          ]
-        : []
+    // The generated tsconfig gives 7.0 a config file. Without one, 7.1 rejects `incremental` and
+    // does not compare the common source directory with the directory of the config.
+    const programErrors = () => {
+      const errors = [...configParsingErrors(), ...native.getProgramDiagnostics()]
+      if (configFilePath) return errors
+      const incrementalErrors =
+        rest.incremental && !rest.tsBuildInfoFile
+          ? [
+              configError(
+                5074,
+                "Option '--incremental' is only valid with a known configuration file (like 'tsconfig.json') or when '--tsBuildInfoFile' is explicitly provided.",
+              ),
+            ]
+          : []
+      return [
+        ...errors.filter(({ code }) => code !== commonSourceDirectoryDiffers),
+        ...incrementalErrors,
+      ]
+    }
     const fileNameOf = (file: DocumentIdentifier) => toFileName(file, currentDirectory)
     const sourceFileOf = (file: DocumentIdentifier) => {
       const sourceFile = native.getSourceFile(fileNameOf(file))
@@ -396,15 +417,7 @@ export const createUnstableBackend = (
       getDeclarationDiagnostics: perFile((file) => native.getDeclarationDiagnostics(file)),
       // Invalid option values surface as config parsing errors of the generated tsconfig.
       // 7.1 has no config file here and reports them for the program instead.
-      getProgramDiagnostics: alive(() =>
-        located(
-          [
-            ...configParsingErrors(),
-            ...native.getProgramDiagnostics(),
-            ...incrementalWithoutConfig,
-          ].map(withoutGeneratedLocation),
-        ),
-      ),
+      getProgramDiagnostics: alive(() => located(programErrors())),
       getGlobalDiagnostics: alive(() => located(native.getGlobalDiagnostics())),
       getConfigFileParsingDiagnostics: alive(() => []),
       getProject: alive(projectOf),
