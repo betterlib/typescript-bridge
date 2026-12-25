@@ -4,13 +4,21 @@
  */
 export const createDisposeGuard = (what: string) => {
   let disposed = false
+  const ensureAlive = () => {
+    if (disposed) throw new Error(`This ${what} has been disposed.`)
+  }
   return {
     get disposed() {
       return disposed
     },
-    ensureAlive: () => {
-      if (disposed) throw new Error(`This ${what} has been disposed.`)
-    },
+    ensureAlive,
+    /** Makes a method throw once the resource was released. */
+    alive:
+      <A extends unknown[], R>(method: (...args: A) => R) =>
+      (...args: A) => {
+        ensureAlive()
+        return method(...args)
+      },
     /** Returns `false` when already disposed, so the caller releases the resource only once. */
     markDisposed: () => {
       const first = !disposed
@@ -19,3 +27,5 @@ export const createDisposeGuard = (what: string) => {
     },
   }
 }
+
+export type DisposeGuard = ReturnType<typeof createDisposeGuard>

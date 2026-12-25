@@ -16,6 +16,7 @@ import type {
   Program,
   ReadConfigFileResponse,
 } from '../program'
+import { type ProgramRequest, programRequests } from '../programRequests'
 import { unhonoredApproximations } from '../unhonoredApproximations'
 
 /** The members of `typescript/sync` (TypeScript 7.1 and later) that the native backend uses. */
@@ -81,12 +82,7 @@ export const createNativeBackend = (ts: NativeTypeScript, currentDirectory: stri
     const native = api.createProgram(rootFiles, knownOptionsOnly)
     const compiledOptions: CompilerOptions = { ...prepared.defaults, ...knownOptionsOnly }
     const guard = createDisposeGuard('program')
-    const alive =
-      <A extends unknown[], R>(method: (...args: A) => R) =>
-      (...args: A) => {
-        guard.ensureAlive()
-        return method(...args)
-      }
+    const { alive } = guard
     const dispose = () => {
       if (!guard.markDisposed()) return
       livePrograms.delete(program)
@@ -102,19 +98,20 @@ export const createNativeBackend = (ts: NativeTypeScript, currentDirectory: stri
         currentDirectory,
       }
     })
+    const requests = Object.fromEntries(
+      programRequests.map((method) => [
+        method,
+        alive((...args: unknown[]) => (native[method] as (...args: unknown[]) => unknown)(...args)),
+      ]),
+    ) as Pick<Program, ProgramRequest>
     const program: Program = {
+      ...requests,
       getCurrentDirectory: () => native.getCurrentDirectory(),
+      getCanonicalFileName: (fileName) => native.getCanonicalFileName(fileName),
+      getNewLine: () => native.getNewLine(),
       getCompilerOptions: alive(() => compiledOptions),
       getRootFileNames: alive(() => native.getRootFileNames()),
-      getSourceFileNames: alive(() => native.getSourceFileNames()),
-      getSourceFile: alive((file) => native.getSourceFile(file)),
-      getSyntacticDiagnostics: alive((file) => native.getSyntacticDiagnostics(file)),
-      getSemanticDiagnostics: alive((file) => native.getSemanticDiagnostics(file)),
-      getSuggestionDiagnostics: alive((file) => native.getSuggestionDiagnostics(file)),
-      getDeclarationDiagnostics: alive((file) => native.getDeclarationDiagnostics(file)),
-      getProgramDiagnostics: alive(() => native.getProgramDiagnostics()),
-      getGlobalDiagnostics: alive(() => native.getGlobalDiagnostics()),
-      getConfigFileParsingDiagnostics: alive(() => native.getConfigFileParsingDiagnostics()),
+      getProjectReferences: alive(() => native.getProjectReferences()),
       getProject: alive(project),
       dispose,
       [disposeSymbol]: dispose,

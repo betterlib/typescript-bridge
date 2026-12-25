@@ -93,6 +93,8 @@ export type ClassicSourceFile = ForeignNode & {
   text: string
   endOfFileToken: ForeignNode & { getSourceFile: () => ClassicSourceFile }
   getSourceFile: () => ClassicSourceFile
+  /** Set once the file is bound. */
+  bindDiagnostics: readonly ClassicDiagnostic[]
 }
 
 export type ClassicMessageChain = {
@@ -121,6 +123,8 @@ export type ClassicProgram = {
   getRootFileNames: () => readonly string[]
   getSourceFiles: () => readonly ClassicSourceFile[]
   getSourceFile: (fileName: string) => ClassicSourceFile | undefined
+  isSourceFileFromExternalLibrary: (sourceFile: ClassicSourceFile) => boolean
+  isSourceFileDefaultLibrary: (sourceFile: ClassicSourceFile) => boolean
   getSyntacticDiagnostics: (sourceFile?: ClassicSourceFile) => readonly ClassicDiagnostic[]
   getSemanticDiagnostics: (sourceFile?: ClassicSourceFile) => readonly ClassicDiagnostic[]
   getSuggestionDiagnostics: (sourceFile: ClassicSourceFile) => readonly ClassicDiagnostic[]

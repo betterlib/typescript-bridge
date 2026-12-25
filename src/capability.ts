@@ -23,6 +23,7 @@ const programFeatures = [
   'getTsBuildInfoEmitOutputFilePath',
   'getDefaultFormatCodeSettings',
   'syntacticDiagnostics',
+  'bindDiagnostics',
   'semanticDiagnostics',
   'suggestionDiagnostics',
   'declarationDiagnostics',
@@ -53,6 +54,7 @@ const classicCapability = (feature: ProgramFeature): Capability => {
     case 'parseJsonConfigFileContent':
     case 'parseCommandLine':
     case 'syntacticDiagnostics':
+    case 'bindDiagnostics':
     case 'semanticDiagnostics':
     case 'suggestionDiagnostics':
     case 'declarationDiagnostics':
@@ -94,6 +96,7 @@ const unstableCapability = (feature: ProgramFeature): Capability => {
     case 'parseCommandLine':
       return 'unavailable'
     case 'syntacticDiagnostics':
+    case 'bindDiagnostics':
     case 'semanticDiagnostics':
     case 'suggestionDiagnostics':
     case 'declarationDiagnostics':

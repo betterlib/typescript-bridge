@@ -15,21 +15,39 @@ type FileDiagnostics = (
  * A compiled program, with the method names and results of TypeScript 7.1's `Program`.
  *
  * Release it with `dispose()` or a `using` declaration once it is no longer needed.
- * Closing the API that created it disposes it too. After that every method throws,
- * except `getCurrentDirectory`, which keeps answering as in TypeScript 7.1.
+ * Closing the API that created it disposes it too.
+ * After that every method throws, except `getCurrentDirectory`, `getCanonicalFileName` and `getNewLine`, which keep answering as in TypeScript 7.1, so that the program can still be the host that formats its diagnostics.
  */
 export type Program = {
   getCurrentDirectory: () => string
+  /** The form in which TypeScript compares file names: in lower case on a case-insensitive file system. */
+  getCanonicalFileName: (fileName: string) => string
+  /** The line break that the `newLine` option asks for, which is `\n` by default on every platform. */
+  getNewLine: () => string
   /** The options the backend compiled with, after defaults were filled in and approximations applied. */
   getCompilerOptions: () => CompilerOptions
   getRootFileNames: () => readonly string[]
+  /** Always `undefined`: `createProgram` takes no references, and neither does TypeScript 7.1's. */
+  getProjectReferences: () => readonly ProjectReference[] | undefined
+  /** Always empty, as in TypeScript 7.1: a program from `createProgram` belongs to no tsconfig. */
+  getConfigFileNames: () => readonly string[]
+  /** Always `undefined`, for the same reason. */
+  getConfigSourceFile: (file: DocumentIdentifier) => SourceFile | undefined
   getSourceFileNames: () => readonly string[]
   /**
    * The syntax tree of a file in the program, with TypeScript 7.1's node shapes and
    * `SyntaxKind` values whatever TypeScript is installed.
    */
   getSourceFile: (file: DocumentIdentifier) => SourceFile | undefined
+  /** Like `getSourceFile`, for the `path` of a source file. */
+  getSourceFileByPath: (path: string) => SourceFile | undefined
+  /** Whether the file was found by looking for a package in `node_modules`. */
+  isSourceFileFromExternalLibrary: (file: SourceFile) => boolean
+  /** Whether the file is part of TypeScript's own library, such as `lib.es5.d.ts`. */
+  isSourceFileDefaultLibrary: (file: SourceFile) => boolean
   getSyntacticDiagnostics: FileDiagnostics
+  /** Diagnostics from binding names to their declarations, such as duplicate ones. The semantic diagnostics include those that no comment such as `@ts-ignore` suppresses. */
+  getBindDiagnostics: FileDiagnostics
   getSemanticDiagnostics: FileDiagnostics
   getSuggestionDiagnostics: FileDiagnostics
   getDeclarationDiagnostics: FileDiagnostics
