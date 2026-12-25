@@ -134,6 +134,7 @@ export const loadBackend = (specifier: string, currentDirectory: string) => {
         ...createNativeBackend(
           requireEsm(specifier, `${specifier}/sync`, version, true) as NativeTypeScript,
           currentDirectory,
+          version,
         ),
       }
   }

@@ -29,6 +29,7 @@ import type {
   Program,
   ReadConfigFileResponse,
 } from '../program'
+import { rejectedOptionsError, wrongOptionType } from '../rejectedOptionsError'
 import { toFileName } from '../toFileName'
 import type { SourceFile } from '../typescript71/dist/ast/ast'
 import { unhonoredApproximations } from '../unhonoredApproximations'
@@ -355,8 +356,16 @@ export const createUnstableBackend = (
         throw error
       }
     })()
-    const guard = createDisposeGuard('program')
     const native = project.program
+    const wrongTypes = native
+      .getConfigFileParsingDiagnostics()
+      .filter(({ code }) => code === wrongOptionType)
+    if (wrongTypes.length > 0) {
+      snapshot.dispose()
+      deleteGeneratedConfigs()
+      throw rejectedOptionsError(version, wrongTypes)
+    }
+    const guard = createDisposeGuard('program')
     const { alive } = guard
     const isGenerated = ({ fileName }: Diagnostic) =>
       fileName !== undefined && generatedNames.includes(fileName)
