@@ -67,7 +67,6 @@ export type UnstableTypeScript = UnstableCheckerModule & {
       getProjects: () => readonly {
         configFileName: string
         compilerOptions: CompilerOptions
-        rootFiles: readonly string[]
         program: {
           getSourceFileNames: () => readonly string[]
           getSourceFile: (fileName: string) => (ForeignNode & { text: string }) | undefined
@@ -270,15 +269,11 @@ export const createUnstableBackend = (
     const configName = configFilePath
       ? nextConfigName(dirname(toFileName(configFilePath, currentDirectory)))
       : nextConfigName()
+    // The 7.0 project deduplicates tsconfig entries, but getRootFileNames keeps duplicates.
+    const rootFileNames = rootFiles.map((file) => toFileName(file, currentDirectory))
     const generatedNames = [optionsName, configName]
     virtualConfigs.set(optionsName, JSON.stringify({ compilerOptions: adapted.json }))
-    virtualConfigs.set(
-      configName,
-      JSON.stringify({
-        extends: optionsName,
-        files: rootFiles.map((file) => toFileName(file, currentDirectory)),
-      }),
-    )
+    virtualConfigs.set(configName, JSON.stringify({ extends: optionsName, files: rootFileNames }))
     const deleteGeneratedConfigs = () => {
       for (const name of generatedNames) virtualConfigs.delete(name)
     }
@@ -403,7 +398,7 @@ export const createUnstableBackend = (
       ...createProgramHelpers(compiledOptions, getSourceFile, helpers.getCanonicalFileName, guard),
       getCurrentDirectory: () => currentDirectory,
       getCompilerOptions: alive(() => compiledOptions),
-      getRootFileNames: alive(() => project.rootFiles),
+      getRootFileNames: alive(() => rootFileNames),
       getSourceFileNames: alive(() => native.getSourceFileNames()),
       getSourceFile,
       isSourceFileFromExternalLibrary: testFile((file) =>
