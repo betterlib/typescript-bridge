@@ -1,6 +1,12 @@
 import { type Approximation, ApproximationError } from './approximation'
 import { type BackendInfo, loadBackend } from './backend/loadBackend'
-import { type Capability, capabilityOf, checkerMethodOf, type Feature } from './capability'
+import {
+  type Capability,
+  capabilityOf,
+  checkerMethodOf,
+  type Feature,
+  isFeature,
+} from './capability'
 import type { CompilerOptions } from './compilerOptions'
 import { createDisposeGuard } from './disposeGuard'
 import { disposeSymbol } from './disposeSymbol'
@@ -95,6 +101,9 @@ export class API {
     this.bridge = {
       backend,
       capability: (feature) => {
+        if (!isFeature(feature)) {
+          throw new TypeError(`Unknown feature: ${String(feature)}`)
+        }
         const method = checkerMethodOf(feature)
         return method === undefined
           ? capabilityOf(backend.kind, feature as Exclude<Feature, `checker.${string}`>)

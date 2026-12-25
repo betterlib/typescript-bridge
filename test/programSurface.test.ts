@@ -8,6 +8,7 @@ import {
   API,
   type Checker,
   type Diagnostic,
+  type Feature,
   features,
   findTypeScriptInstallations,
   UnavailableError,
@@ -111,6 +112,15 @@ describe.each(versions)('capability on TypeScript %s', (version) => {
         }
       })()
       expect(thrown instanceof UnavailableError, feature).toBe(capability === 'unavailable')
+    }
+  })
+
+  it('rejects unknown feature names with a TypeError naming the feature', () => {
+    using api = openAPI(version)
+    for (const unknown of ['checker.nope', 'nope']) {
+      const call = () => api.bridge.capability(unknown as Feature)
+      expect(call, unknown).toThrow(TypeError)
+      expect(call, unknown).toThrow(unknown)
     }
   })
 })
