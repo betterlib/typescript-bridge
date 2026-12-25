@@ -213,6 +213,7 @@ export type ClassicCheckerTypeScript = {
     stopAfterLineBreak: boolean,
     stopAtComments: boolean,
   ) => number
+  getJSDocTags: (node: ClassicNode) => readonly ClassicNode[]
   getJSDocParameterTags: (node: ClassicNode) => readonly ClassicNode[]
   getJSDocTypeParameterTags: (node: ClassicNode) => readonly ClassicNode[]
   JsDoc: {
@@ -768,8 +769,13 @@ export const createClassicChecker = (
         const all = ts.JsDoc.getJsDocTagsFromDeclarations([declaration], checker)
         // Classic appends the enclosing declaration's @param or @template tags after
         // any tags written directly on the parameter. 7.1 keeps only the direct tags.
-        if (declaration.kind === ts.SyntaxKind.Parameter)
-          return all.slice(0, all.length - ts.getJSDocParameterTags(declaration).length)
+        if (declaration.kind === ts.SyntaxKind.Parameter) {
+          const enclosing = ts.getJSDocParameterTags(declaration)
+          if (!enclosing.length) return all
+          // Count the direct tags before classic expands nested properties like
+          // @param opts.a into extra entries in the enclosing tag's output.
+          return all.slice(0, ts.getJSDocTags(declaration).length - enclosing.length)
+        }
         if (declaration.kind === ts.SyntaxKind.TypeParameter)
           return all.slice(0, all.length - ts.getJSDocTypeParameterTags(declaration).length)
         return all

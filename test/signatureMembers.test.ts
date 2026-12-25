@@ -96,6 +96,8 @@ const parameterDocs = (version: string) => {
     jsParameter: read('parameters.js', 'options'),
     property: read('parameters.js', 'label'),
     inlineTags: read('parameters.js', 'count').tags,
+    nestedTags: read('parameters.js', 'opts').tags,
+    nameFirstTags: read('parameters.js', 'config').tags,
   }
 }
 
