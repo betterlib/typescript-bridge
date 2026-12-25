@@ -325,6 +325,20 @@ export const createUnstableBackend = (
       snapshot.dispose()
       virtualConfigs.delete(configName)
     }
+    // The generated tsconfig gives 7.0 a config file, so it accepts `incremental` without
+    // one. TypeScript 7.1 and earlier report TS5074 here, so the program reports it too.
+    const incrementalWithoutConfig =
+      configFilePath === undefined &&
+      rest.incremental === true &&
+      rest.tsBuildInfoFile === undefined &&
+      rest.outFile === undefined
+        ? [
+            configError(
+              5074,
+              "Option '--incremental' can only be specified using tsconfig, emitting to single file or when option '--tsBuildInfoFile' is specified.",
+            ),
+          ]
+        : []
     const fileNameOf = (file: DocumentIdentifier) => toFileName(file, currentDirectory)
     const sourceFileOf = (file: DocumentIdentifier) => {
       const sourceFile = native.getSourceFile(fileNameOf(file))
@@ -384,9 +398,11 @@ export const createUnstableBackend = (
       // 7.1 has no config file here and reports them for the program instead.
       getProgramDiagnostics: alive(() =>
         located(
-          [...configParsingErrors(), ...native.getProgramDiagnostics()].map(
-            withoutGeneratedLocation,
-          ),
+          [
+            ...configParsingErrors(),
+            ...native.getProgramDiagnostics(),
+            ...incrementalWithoutConfig,
+          ].map(withoutGeneratedLocation),
         ),
       ),
       getGlobalDiagnostics: alive(() => located(native.getGlobalDiagnostics())),
