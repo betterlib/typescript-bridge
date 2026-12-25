@@ -254,8 +254,23 @@ export const createForeignAst = (adapter: ForeignAstAdapter) => {
     )
   }
 
+  const childOrderOf = (node: Node) => {
+    const properties = childProperties[node.kind] ?? []
+    // Type-first JSDoc tags (`@param {string} a`) visit the type before the
+    // name in source order, as TypeScript 7.1 does.
+    if (
+      (node.kind === SyntaxKind.JSDocParameterTag || node.kind === SyntaxKind.JSDocPropertyTag) &&
+      adapter.dataOf(foreignOf(node as Wrapped), node.kind, 'isNameFirst') === false
+    ) {
+      return properties.map((property) =>
+        property === 'name' ? 'typeExpression' : property === 'typeExpression' ? 'name' : property,
+      )
+    }
+    return properties
+  }
+
   const childValuesOf = (node: Node) =>
-    (childProperties[node.kind] ?? []).flatMap((property) => {
+    childOrderOf(node).flatMap((property) => {
       const value = property === undefined ? undefined : childOf(node as Wrapped, property)
       return typeof value === 'object' ? [value as Node | NodeArray<Node>] : []
     })
