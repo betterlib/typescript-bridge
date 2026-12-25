@@ -376,8 +376,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     options: CompilerOptions,
     defaults: DefaultsMode | undefined,
   ) => {
-    const { configFilePath, ...userOptions } = options
-    const prepared = prepareConfigJson(userOptions, defaults)
+    const prepared = prepareConfigJson(options, defaults)
     const adapted = adaptConfigJson(prepared.json, prepared.defaultKeys, support)
     const deprecations = fitIgnoreDeprecations(
       ts,
@@ -386,7 +385,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
       isFromConfigFile(options),
     )
     const fitted = fitBundlerToModule(deprecations.json, prepared.defaultKeys, major)
-    const classicOptions = toClassicOptions(fitted.json, configFilePath)
+    const classicOptions = toClassicOptions(fitted.json, options.configFilePath)
     const host = ts.createCompilerHost(classicOptions)
     host.getCurrentDirectory = () => currentDirectory
     const program = ts.createProgram({

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { absolutizePaths } from '../absolutizePaths'
 import { adaptConfigJson } from '../adaptConfigJson'
+import { isArrayLiteralExpression, isExpressionStatement, isObjectLiteralExpression } from '../ast'
 import type { ForeignNode } from '../ast/createForeignAst'
 import { createUnstableAst, type UnstableAstModule } from '../ast/unstableAst'
 import { type CheckerMethod, type Project, UnavailableError } from '../checker'
@@ -16,10 +17,10 @@ import { createDisposeGuard } from '../disposeGuard'
 import { disposeSymbol } from '../disposeSymbol'
 import { guardChecker } from '../guardChecker'
 import { hasCaseSensitiveFileNames } from '../hasCaseSensitiveFileNames'
+import { jsonValueOf } from '../jsonValueOf'
 import { lazy } from '../lazy'
 import { locateDiagnostics } from '../locateDiagnostics'
 import { optionsNamedIn, removedOptionCodes } from '../optionsNamedIn'
-import { parseConfigText } from '../parseConfigText'
 import { type DefaultsMode, markFromConfigFile, prepareConfigJson } from '../prepareConfigJson'
 import type {
   DocumentIdentifier,
@@ -107,6 +108,12 @@ const commonSourceDirectoryDiffers = 5011
 
 // The root value of a '{0}' file must be an object.
 const rootNotAnObject = 5092
+
+const notJsonCodes = [
+  1136, // Property assignment expected.
+  1327, // String literal with double quotes expected.
+  1328, // Property value can only be string literal, numeric literal, ...
+]
 
 const circularityError = (chain: readonly string[]) =>
   configError(18000, `Circularity detected while resolving configuration: ${chain.join(' -> ')}`)
@@ -216,7 +223,67 @@ export const createUnstableBackend = (
   }
   const readConfigText = (fileName: string) =>
     virtualConfigs.get(fileName) ?? readFileSync(fileName, 'utf8')
-  const readRawConfig = createUnstableRawConfigReader(resolveExtended, readConfigText)
+
+  /**
+   * Parses tsconfig text with TypeScript's own parser, which recovers from syntax errors. Like
+   * TypeScript, it takes the first object of a list as the config.
+   */
+  const parseConfigText = (text: string) => {
+    const configName = nextConfigName()
+    const jsonName = configName.replace(/\.tsconfig\.json$/, '.json')
+    const compilerOptions = { module: 'esnext', resolveJsonModule: true, noLib: true, types: [] }
+    // 7.0 crashes on a number such as `.5` at the very start of a file.
+    const blank = ' '
+    virtualConfigs.set(jsonName, blank + text)
+    virtualConfigs.set(configName, JSON.stringify({ compilerOptions, files: [jsonName] }))
+    try {
+      const {
+        snapshot,
+        projects: [{ program }],
+      } = openProjects([configName], { changed: [] })
+      try {
+        const sourceFile = program.getSourceFile(jsonName)
+        if (sourceFile === undefined) throw new Error('TypeScript 7.0 did not parse the tsconfig.')
+        const [statement] = ast.wrapSourceFile(sourceFile).statements
+        const root =
+          statement !== undefined && isExpressionStatement(statement)
+            ? statement.expression
+            : undefined
+        const object =
+          root !== undefined && isArrayLiteralExpression(root)
+            ? root.elements.find(isObjectLiteralExpression)
+            : root
+        // TypeScript reports what is valid JavaScript but not JSON after all other errors.
+        const errors = program.getSyntacticDiagnostics(jsonName)
+        const syntaxError = errors.find(({ code }) => !notJsonCodes.includes(code)) ?? errors[0]
+        return {
+          config:
+            object !== undefined && isObjectLiteralExpression(object)
+              ? (jsonValueOf(object) as Record<string, unknown>)
+              : undefined,
+          root: root && {
+            isObject: isObjectLiteralExpression(root),
+            pos: root.getStart() - blank.length,
+            end: root.end - blank.length,
+          },
+          syntaxError: syntaxError && {
+            ...syntaxError,
+            pos: syntaxError.pos - blank.length,
+            end: syntaxError.end - blank.length,
+          },
+        }
+      } finally {
+        snapshot.dispose()
+      }
+    } finally {
+      virtualConfigs.delete(jsonName)
+      virtualConfigs.delete(configName)
+    }
+  }
+  const readRawConfig = createUnstableRawConfigReader(
+    resolveExtended,
+    (fileName) => parseConfigText(readConfigText(fileName)).config,
+  )
 
   const readEnumValues = createUnstableEnumReader((compilerOptions) => {
     const name = nextConfigName()
@@ -260,7 +327,7 @@ export const createUnstableBackend = (
       rest.paths !== undefined && typeof pathsBasePath === 'string'
         ? { ...rest, paths: absolutizePaths(rest.paths, pathsBasePath) }
         : rest
-    const prepared = prepareConfigJson(withPathsResolved, defaults)
+    const prepared = prepareConfigJson({ ...withPathsResolved, configFilePath }, defaults)
     probe(prepared.json)
     const adapted = adaptConfigJson(prepared.json, prepared.defaultKeys, support)
     // As in 7.1, relative paths in the options start at the current directory, while `@types`
@@ -468,40 +535,31 @@ export const createUnstableBackend = (
     jsonText: string,
   ): ReadConfigFileResponse => {
     const configFileName = toFileName(fileName, currentDirectory)
-    const { config = {}, root, hasSyntaxErrors } = parseConfigText(jsonText)
-    // 7.0 crashes on a list with an object in it, so it only gets to see objects.
-    if (root !== undefined && !root.isObject) {
-      if (Object.keys(config).length > 0) return { config }
-      const error = {
-        ...configError(
-          rootNotAnObject,
-          "The root value of a 'tsconfig.json' file must be an object.",
-        ),
-        fileName: configFileName,
-        pos: root.pos,
-        end: root.end,
-      }
-      return withoutUndefined({ config, error: locateDiagnostics([error], () => jsonText)[0] })
-    }
-    if (root !== undefined && !hasSyntaxErrors) return { config }
-    // TypeScript words the error, among those about the options and files the text asks for.
-    const [errors = []] = withConfigText(configFileName, jsonText, () =>
-      readRawConfig(configFileName).circularity === undefined
-        ? configParsingDiagnosticsOf([configFileName])
-        : [],
-    )
-    const [error] = locateDiagnostics(
-      errors.filter(({ code }) => code >= 1000 && code < 2000),
-      () => jsonText,
-    )
-    return withoutUndefined({ config, error })
+    const { config = {}, root, syntaxError } = parseConfigText(jsonText)
+    const isRejected = root !== undefined && !root.isObject && Object.keys(config).length === 0
+    const error =
+      syntaxError ??
+      (isRejected
+        ? {
+            ...configError(
+              rootNotAnObject,
+              "The root value of a 'tsconfig.json' file must be an object.",
+            ),
+            pos: root.pos,
+            end: root.end,
+          }
+        : undefined)
+    if (error === undefined) return { config }
+    const [located] = locateDiagnostics([{ ...error, fileName: configFileName }], () => jsonText)
+    return withoutUndefined({ config, error: located })
   }
 
   const readConfigFile = (file: DocumentIdentifier): ReadConfigFileResponse => {
     const fileName = toFileName(file, currentDirectory)
     const text = (() => {
       try {
-        return readFileSync(fileName, 'utf8')
+        // Positions in a file do not count the byte order mark, unlike those in a given text.
+        return readFileSync(fileName, 'utf8').replace(/^\uFEFF/, '')
       } catch {
         return undefined
       }

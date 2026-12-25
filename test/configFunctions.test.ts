@@ -36,6 +36,14 @@ const texts = {
   'empty.json': '',
   'only-a-comment.json': '// Nothing.\n',
   'missing-comma.json': '{\n  "files": ["a.ts"]\n  "include": []\n}',
+  'other-quotes.json': "{ 'files': ['a.ts'], \"include\": ['src'] }",
+  'names-without-quotes.json': '{ files: ["a.ts"], 1: { a: [{ b: 1 }] }, "include": [] }',
+  'numbers.json': '{ "custom": [-1, 1e3, 0x10, 1_000, 1.5] }',
+  'error-after-byte-order-mark.json': "\uFEFF// A comment.\n{ 'files': [] }",
+  'two-roots.json': '{ "files": ["a.ts"] } { "include": [] }',
+  'list-with-error.json': '["a.ts" "b.ts"]',
+  'quotes-and-syntax-error.json': "{ 'files': ['a.ts' }",
+  'number.json': '.5',
   'unclosed.json': '{ "files": ["a.ts"]',
   'two-errors.json': '{ "files": ["a.ts" "b.ts"], "include": ["src" "lib"] }',
   'list.json': '["a.ts"]',
@@ -157,6 +165,16 @@ describe.each([...olderVersions, '7.1'])('on TypeScript %s', (version) => {
     using program = api.createProgram(fileNames, options)
     expect(program.getCompilerOptions()).not.toHaveProperty('strict')
   })
+
+  it.each([
+    ['structuredClone', structuredClone],
+    ['JSON', <T>(value: T): T => JSON.parse(JSON.stringify(value))],
+  ])('keeps those defaults for the options of a tsconfig copied with %s', (_name, copy) => {
+    using api = openAPI(version)
+    const { fileNames, options } = api.parseConfigFile('src/tsconfig.json')
+    using program = api.createProgram(fileNames, copy(options))
+    expect(program.getCompilerOptions()).not.toHaveProperty('strict')
+  })
 })
 
 it('takes the first object of a list on TypeScript 7.0, as 7.1 does', () => {
@@ -166,6 +184,16 @@ it('takes the first object of a list on TypeScript 7.0, as 7.1 does', () => {
   expect(api.parseConfigFileTextToJson('list.json', text)).toEqual(
     reference.parseConfigFileTextToJson('list.json', text),
   )
+})
+
+it('reads what is no JSON value on TypeScript 7.0 as 7.1 does', () => {
+  const text = '{ "a": x, "b": -x, "c": f(1), "d": `t`, "e": [x, 1], f, "g": 1 }'
+  using api = openAPI('7.0')
+  using reference = openAPI('7.1')
+  const { config, error } = api.parseConfigFileTextToJson('tsconfig.json', text)
+  const expected = reference.parseConfigFileTextToJson('tsconfig.json', text)
+  expect(config).toEqual(expected.config)
+  expect(error?.code).toBe(expected.error?.code)
 })
 
 it('throws UnavailableError for parseCommandLine on TypeScript 7.0', async () => {

@@ -8,8 +8,7 @@ const isProtoKeyValue = (prototype: object | null) =>
  * other, as in the results of TypeScript 7.1.
  *
  * Classic TypeScript assigns the keys it reads, so that one replaces the prototype of the object,
- * whose values then read as if they were its own. `jsonc-parser` makes objects without a
- * prototype, which lack methods such as `hasOwnProperty`.
+ * whose values then read as if they were its own.
  */
 export const toPlainJson = (value: unknown): unknown => {
   if (typeof value !== 'object' || value === null) return value
