@@ -2,11 +2,12 @@
 // with each TypeScript version given as an argument, runs it through `exports` in both module
 // formats, loads the schemas, and type-checks the declarations with skipLibCheck off.
 // Run it with `npm run smoke:tarball -- 4.9 5.1 5.2 7.1` after `npm run build`.
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 const versions = process.argv.slice(2)
 if (versions.length === 0) throw new Error('Pass the TypeScript versions to install, such as 4.9.')
@@ -17,10 +18,12 @@ if (npmCli === undefined) throw new Error('Run this script through `npm run smok
 const repository = fileURLToPath(new URL('..', import.meta.url))
 const workspace = mkdtempSync(join(tmpdir(), 'typescript-bridge-tarball-'))
 
-const npm = (args, cwd) =>
-  execFileSync(process.execPath, [npmCli, ...args], { cwd, encoding: 'utf8' })
-const node = (args, cwd) =>
-  execFileSync(process.execPath, args, { cwd, encoding: 'utf8', stdio: 'inherit' })
+// A failed command rejects with an error that Node.js prints with the command's output.
+const node = async (args, cwd) => {
+  const { stdout } = await promisify(execFile)(process.execPath, args, { cwd })
+  return stdout
+}
+const npm = (args, cwd) => node([npmCli, ...args], cwd)
 
 const files = {
   'index.ts': "export const count: number = 'one'\n",
@@ -89,31 +92,43 @@ const tsconfig = (moduleResolution, version) => {
   })
 }
 
+const checkVersion = async (version, tarball) => {
+  const project = join(workspace, `typescript-${version}`)
+  mkdirSync(project)
+  writeFileSync(join(project, 'package.json'), '{ "private": true }\n')
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text)
+  writeFileSync(join(project, 'tsconfig.node16.json'), tsconfig('node16', version))
+  writeFileSync(join(project, 'tsconfig.node10.json'), tsconfig('node', version))
+  await npm(['install', '--no-audit', '--no-fund', tarball, `typescript@~${version}`], project)
+  const cjs = await node(['sample.cjs'], project)
+  const esm = await node(['sample.mjs'], project)
+  const tsc = join(project, 'node_modules/typescript/bin/tsc')
+  // TypeScript 7 removed node10 resolution.
+  const resolutions = Number.parseInt(version, 10) < 7 ? ['node16', 'node10'] : ['node16']
+  for (const resolution of resolutions)
+    await node([tsc, '-p', `tsconfig.${resolution}.json`], project)
+  console.log(`TypeScript ${version}\n${cjs}${esm}types ${resolutions.join(', ')} ok`)
+}
+
+const failures = []
 try {
   // npm changed the shape of `pack --json` between releases, so the tarball is found on disk.
   const packed = join(workspace, 'packed')
   mkdirSync(packed)
-  npm(['pack', '--pack-destination', packed], repository)
+  await npm(['pack', '--pack-destination', packed], repository)
   const tarball = join(packed, readdirSync(packed)[0])
-  for (const version of versions) {
-    const project = join(workspace, `typescript-${version}`)
-    mkdirSync(project)
-    writeFileSync(join(project, 'package.json'), '{ "private": true }\n')
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text)
-    writeFileSync(join(project, 'tsconfig.node16.json'), tsconfig('node16', version))
-    writeFileSync(join(project, 'tsconfig.node10.json'), tsconfig('node', version))
-    npm(['install', '--no-audit', '--no-fund', tarball, `typescript@~${version}`], project)
-    console.log(`TypeScript ${version}`)
-    node(['sample.cjs'], project)
-    node(['sample.mjs'], project)
-    const tsc = join(project, 'node_modules/typescript/bin/tsc')
-    // TypeScript 7 removed node10 resolution.
-    const configs = Number.parseInt(version, 10) < 7 ? ['node16', 'node10'] : ['node16']
-    for (const config of configs.map((resolution) => `tsconfig.${resolution}.json`)) {
-      node([tsc, '-p', config], project)
-      console.log('types', config, 'ok')
+  const pending = [...versions]
+  const checkPending = async () => {
+    for (let version = pending.shift(); version !== undefined; version = pending.shift()) {
+      try {
+        await checkVersion(version, tarball)
+      } catch (error) {
+        failures.push(new Error(`TypeScript ${version} failed`, { cause: error }))
+      }
     }
   }
+  await Promise.all(Array.from({ length: availableParallelism() }, checkPending))
 } finally {
   rmSync(workspace, { recursive: true, force: true })
 }
+if (failures.length > 0) throw new AggregateError(failures, 'The tarball check failed.')
