@@ -15,6 +15,7 @@ import { API as AsyncAPI } from '../src/async'
 import {
   API,
   type Symbol as CheckerSymbol,
+  JsxEmit,
   ModuleKind,
   ScriptTarget,
   TypeFormatFlags,
@@ -33,6 +34,7 @@ const files = [
 ]
 /** Where only the positions are compared: the nodes of JSDoc differ between versions. */
 const commentFiles = ['comments.ts', 'commentsInJs.js']
+const elementsFile = 'elements.tsx'
 
 const nodesOf = (root: Node) => {
   const nodes: Node[] = []
@@ -53,9 +55,10 @@ const nameOf = (symbol: CheckerSymbol | undefined) =>
 
 const answersOf = (version: string) => {
   using api = new API({ cwd: fixture, typescript: `typescript-${version}` })
-  using program = api.createProgram([...files, ...commentFiles], {
+  using program = api.createProgram([...files, ...commentFiles, elementsFile], {
     allowJs: true,
     checkJs: true,
+    jsx: JsxEmit.Preserve,
     module: ModuleKind.ESNext,
     noEmit: true,
     strict: true,
@@ -69,7 +72,7 @@ const answersOf = (version: string) => {
     return sourceFile
   })
   const nodes = sourceFiles.flatMap(nodesOf)
-  const positioned = ['queries.ts', ...commentFiles].map((file) => {
+  const positioned = ['queries.ts', ...commentFiles, elementsFile].map((file) => {
     const length = program.getSourceFile(file)?.text.length ?? 0
     const positions = Array.from({ length: length + 1 }, (_, position) => position)
     return {
@@ -78,8 +81,16 @@ const answersOf = (version: string) => {
       types: checker.getTypeAtPosition(file, positions),
     }
   })
-  const symbols = positioned[0]?.symbols ?? []
-  const referenced = new Set(symbols.filter((symbol) => symbol !== undefined))
+  const referencesIn = (file: string) => {
+    const symbols = positioned.find((answers) => answers.file === file)?.symbols ?? []
+    const referenced = new Set(symbols.filter((symbol) => symbol !== undefined))
+    return [...referenced].map((symbol) => [
+      nameOf(symbol),
+      ...checker
+        .getReferencesToSymbolInFile(file, symbol)
+        .map((handle) => describeNode(handle.resolve())),
+    ])
+  }
 
   return {
     symbolsOfNodes: Object.fromEntries(
@@ -111,12 +122,8 @@ const answersOf = (version: string) => {
           `${file} ${position} ${type && checker.typeToString(type, undefined, TypeFormatFlags.NoTruncation)}`,
       ),
     ),
-    references: [...referenced].map((symbol) => [
-      nameOf(symbol),
-      ...checker
-        .getReferencesToSymbolInFile('queries.ts', symbol)
-        .map((handle) => describeNode(handle.resolve())),
-    ]),
+    references: referencesIn('queries.ts'),
+    referencesOfElements: referencesIn(elementsFile),
   }
 }
 

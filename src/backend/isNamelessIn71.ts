@@ -1,5 +1,6 @@
 import {
   isFunctionLike,
+  isJSDocNodeKind,
   isJSDocParameterTag,
   isJSDocTemplateTag,
   isTypeParameterDeclaration,
@@ -15,7 +16,7 @@ import {
 export const isNamelessIn71 = (node: Node) => {
   const { parent } = node
   if (parent === undefined) return false
-  if ((parent as Partial<JSDocTag>).tagName === node) return true
+  if (isJSDocNodeKind(parent.kind) && (parent as JSDocTag).tagName === node) return true
   if (isTypeParameterDeclaration(parent)) return isJSDocTemplateTag(parent.parent)
   return (
     isJSDocParameterTag(parent) && node === parent.name && !isFunctionLike(parent.parent.parent)
