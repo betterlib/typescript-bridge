@@ -1,6 +1,6 @@
 {
   "name": "typescript-bridge",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Build on the newest TypeScript. Keep supporting every older one. Like Babel, but for the TypeScript compiler API instead of syntax.",
   "keywords": [
     "typescript",
