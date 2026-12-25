@@ -97,6 +97,17 @@ const sourceFileOf = (version: string) => {
   return { api, program, sourceFile }
 }
 
+// The 7.1 summary is the same for every older version, so it is
+// measured once per file instead of once per version.
+const propertyTagsCache = new Map<string, unknown>()
+const expectedPropertyTags = <T>(file: string, measure: () => T): T => {
+  const cached = propertyTagsCache.get(file) as T | undefined
+  if (cached !== undefined) return cached
+  const measured = measure()
+  propertyTagsCache.set(file, measured)
+  return measured
+}
+
 describe.each(olderVersions)('TypeScript %s', (version) => {
   it('presents the same syntax tree as TypeScript 7.1', () => {
     const expected = sourceFileOf('7.1')
@@ -126,6 +137,92 @@ describe.each(olderVersions)('TypeScript %s', (version) => {
 
       expect(actualFile.ambientModuleNames).toEqual(expectedFile.ambientModuleNames)
       expect(actualFile.ambientModuleNames).toEqual(['my-ambient'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reaches the property tags of a JSDoc type literal', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tsb-jsdoc-property-tags-'))
+    try {
+      const source = [
+        '/**',
+        ' * @typedef {Object} Point',
+        ' * @property {number} x',
+        ' * @property {string} y',
+        ' */',
+        'export const point = { x: 1, y: "a" }',
+        '',
+      ].join('\n')
+      writeFileSync(join(dir, 'jsdoc.ts'), source)
+      writeFileSync(join(dir, 'jsdoc.js'), source)
+      const summaryOf = (version: string, file: string) => {
+        using api = new API({ cwd: dir, typescript: `typescript-${version}` })
+        using program = api.createProgram([file], { noLib: true, allowJs: true })
+        const sourceFile = program.getSourceFile(file) as SourceFile
+        const tags = sourceFile.statements.flatMap((statement) =>
+          (statement.jsDoc ?? []).flatMap((doc) => doc.getChildren()),
+        )
+        const typedef = tags.find((tag) => tag.kind === SyntaxKind.JSDocTypedefTag)
+        const typeLiteral = typedef
+          ?.getChildren()
+          .find((child) => child.kind === SyntaxKind.JSDocTypeLiteral)
+        if (typeLiteral === undefined) throw new Error('no JSDoc type literal')
+        const describeTag = (tag: Node) => {
+          const { name, typeExpression } = tag as unknown as {
+            name?: Node
+            typeExpression?: Node
+          }
+          return `${name?.getText()}: ${typeExpression?.getText()}`
+        }
+        const visited: string[] = []
+        typeLiteral.forEachChild((child) => {
+          visited.push(describeTag(child))
+          return undefined
+        })
+        const record = typeLiteral as unknown as Record<string, unknown>
+        const direct = record.jsdocPropertyTags
+        return {
+          children: typeLiteral.getChildren().map(describeTag),
+          visited,
+          childCount: typeLiteral.getChildCount(),
+          childAt: [0, 1].map((index) =>
+            index < typeLiteral.getChildCount()
+              ? describeTag(typeLiteral.getChildAt(index))
+              : undefined,
+          ),
+          direct: Array.isArray(direct)
+            ? direct.map((tag) => describeTag(tag as Node))
+            : direct === undefined
+              ? undefined
+              : [describeTag(direct as Node)],
+          classicName: record.jsDocPropertyTags,
+        }
+      }
+      for (const file of ['jsdoc.ts', 'jsdoc.js']) {
+        const expected = expectedPropertyTags(file, () => summaryOf('7.1', file))
+        const actual = summaryOf(version, file)
+        expect(expected.children).toEqual(['x: {number}', 'y: {string}'])
+        if (version === '7.0') {
+          // #49: 7.0 returns only the first property tag of a type
+          // literal; that difference is not fixed here.
+          expect(actual.children).toEqual(['x: {number}'])
+          expect(actual.visited).toEqual(actual.children)
+          expect(actual.childCount).toBe(1)
+          expect(actual.childAt).toEqual(['x: {number}', undefined])
+          expect(actual.direct).toEqual(['x: {number}'])
+        } else {
+          expect(actual.children).toEqual(expected.children)
+          expect(actual.visited).toEqual(expected.visited)
+          expect(actual.childCount).toBe(expected.childCount)
+          expect(actual.childAt).toEqual(expected.childAt)
+          // 7.1 declares jsdocPropertyTags as an array of tags, but
+          // reading it there returns only the first tag; classic
+          // returns both, as declared.
+          expect(actual.direct).toEqual(expected.children)
+        }
+        expect(actual.classicName).toBeUndefined()
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
