@@ -175,7 +175,9 @@ describe.each(versions)('TypeScript %s', (version) => {
   it('rejects an enum value that is not in the enum', () => {
     using api = openAPI(version)
     const options = { target: 'banana' } as unknown as CompilerOptions
-    expect(() => api.createProgram(['a.ts'], options)).toThrow('Unexpected value: banana')
+    expect(() => api.createProgram(['a.ts'], options)).toThrow(
+      "Invalid value for compiler option 'target': 'banana'. Use the ScriptTarget enum.",
+    )
   })
 
   it('reports option errors without a location, as TypeScript 7.1 does', () => {
