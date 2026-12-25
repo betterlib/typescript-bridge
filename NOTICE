@@ -6,4 +6,4 @@ Copyright Microsoft Corporation, licensed under the Apache License, Version 2.0:
 
 - schemas/*.schema.json, copied unmodified from TypeScript
 - src/documentUri.ts, ported from TypeScript's document URI conversion (dist/api/path.js)
-- src/typescript71/, TypeScript's AST module (typescript/ast), the enums and child property table it uses, and the checker's flag and kind enums, copied from TypeScript; src/typescript71/dist/ast/is.generated.d.ts replaces two imports of API node handle types with local types
+- src/typescript71/, TypeScript's AST module (typescript/ast), the enums and child property table it uses, the checker's flag and kind enums, and the diagnostic formatting functions, copied from TypeScript; src/typescript71/dist/ast/is.generated.d.ts replaces two imports of API node handle types with local types, and src/typescript71/dist/api/diagnosticFormatter.d.ts and diagnosticUtils.d.ts import typescript-bridge's own Diagnostic type

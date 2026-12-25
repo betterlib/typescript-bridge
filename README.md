@@ -23,19 +23,19 @@ npm install typescript-bridge
 
 ## Usage
 
-This prints the type errors of a project:
+This prints the type errors of a project the way `tsc` does:
 
 ```ts
-import { API } from 'typescript-bridge/sync'
+import { API, formatDiagnosticsWithColorAndContext } from 'typescript-bridge/sync'
 
 using api = new API({ cwd: process.cwd() })
 const { fileNames, options } = api.parseConfigFile('tsconfig.json')
 using program = api.createProgram(fileNames, options)
 
-for (const diagnostic of program.getSemanticDiagnostics()) {
-  console.log(diagnostic.fileName, diagnostic.startPosition, diagnostic.text)
-}
+console.log(formatDiagnosticsWithColorAndContext(program.getSemanticDiagnostics(), program))
 ```
+
+`formatDiagnostics` prints them without colors and source lines. To use the errors as data, read `fileName`, `startPosition`, `code` and `text` of each diagnostic, which have the same shape on every version.
 
 The bridge loads `typescript` from your project and picks a backend for its version:
 

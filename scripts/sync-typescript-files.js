@@ -1,6 +1,6 @@
 // Copies the files typescript-bridge takes from the typescript-7.1 alias: the JSON schemas
-// it redistributes, and TypeScript 7.1's AST module (`typescript/ast`) with everything it
-// imports, which the bridge serves on every backend.
+// it redistributes, and the modules it serves on every backend with everything they import:
+// TypeScript 7.1's AST module (`typescript/ast`), its enums and its diagnostic formatting.
 // Run it after bumping that alias; test/typescriptFiles.test.ts fails while the copies are stale.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
@@ -10,11 +10,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const source = join(root, 'node_modules/typescript-7.1')
 const copiedTree = 'src/typescript71'
 
-const astRoots = [
+const moduleRoots = [
   'dist/ast/index.js',
   'dist/ast/index.d.ts',
   'dist/api/node/protocol.generated.js',
   'dist/api/node/protocol.generated.d.ts',
+  'dist/api/diagnosticFormatter.js',
+  'dist/api/diagnosticFormatter.d.ts',
+  'dist/api/diagnosticUtils.js',
+  'dist/api/diagnosticUtils.d.ts',
   // The checker's flag and kind enums, which the bridge exports with 7.1's values.
   'enums/checkFlags.js',
   'enums/checkFlags.d.ts',
@@ -48,9 +52,19 @@ const astRoots = [
 
 const withoutSourceMapComment = (text) => text.replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n')
 
-// The AST type guards also accept the API's node handles, which would pull the whole
-// client API into the copy. The bridge has no node handles yet, so they become local types.
+// These types would pull the whole client API into the copy. The bridge has a `Diagnostic`
+// of its own, and the node handles that the AST type guards also accept become local types.
 const rewrites = {
+  'dist/api/diagnosticFormatter.d.ts': (text) =>
+    text.replace(
+      'import type { DiagnosticResponse as Diagnostic } from "./proto.generated.ts";\n',
+      'import type { Diagnostic } from "../../../diagnostic";\n',
+    ),
+  'dist/api/diagnosticUtils.d.ts': (text) =>
+    text.replace(
+      'import type { Diagnostic } from "./proto.ts";\n',
+      'import type { Diagnostic } from "../../../diagnostic";\n',
+    ),
   'dist/ast/is.generated.d.ts': (text) =>
     text
       .replace(
@@ -70,9 +84,9 @@ const relativeImports = (text) =>
 
 // Follows relative imports from the roots. Declaration files import `.ts` paths that
 // resolve to the `.d.ts` next to the `.js`.
-const astFiles = () => {
+const moduleFiles = () => {
   const found = new Set()
-  const pending = [...astRoots]
+  const pending = [...moduleRoots]
   while (pending.length > 0) {
     const file = pending.pop()
     if (found.has(file)) continue
@@ -80,6 +94,8 @@ const astFiles = () => {
     const text = rewrite(file)(readFileSync(join(source, file), 'utf8'))
     for (const specifier of relativeImports(text)) {
       const target = posix.join(posix.dirname(file), specifier)
+      const isOwnedByBridge = target.startsWith('../')
+      if (isOwnedByBridge) continue
       pending.push(file.endsWith('.d.ts') ? target.replace(/\.(ts|js)$/, '.d.ts') : target)
     }
   }
@@ -91,7 +107,7 @@ export const typescriptFiles = [
   ['schemas/tsconfig.schema.json', 'schemas/tsconfig.schema.json'],
   ['schemas/jsconfig.schema.json', 'schemas/jsconfig.schema.json'],
   ['schemas/contentmapper.schema.json', 'schemas/contentmapper.schema.json'],
-  ...(existsSync(source) ? astFiles() : []).map((file) => [file, `${copiedTree}/${file}`]),
+  ...(existsSync(source) ? moduleFiles() : []).map((file) => [file, `${copiedTree}/${file}`]),
 ].map(([from, to]) => [from, to, rewrite(from)])
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
