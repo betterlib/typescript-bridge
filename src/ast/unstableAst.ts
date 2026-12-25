@@ -18,7 +18,10 @@ export type UnstableAstModule = {
   ScriptKind: EnumObject
 }
 
-type UnstableNode = ForeignNode & Readonly<Record<string, unknown>>
+type UnstableNode = ForeignNode &
+  Readonly<Record<string, unknown>> & {
+    forEachChild: (visit: (child: ForeignNode) => void) => void
+  }
 
 type UnstableSourceFile = UnstableNode & {
   getLineStarts: () => readonly number[]
@@ -72,11 +75,32 @@ export const createUnstableAst = (module: UnstableAstModule) => {
     }
   }
 
+  // Reading `jsdocPropertyTags` on a 7.0 node returns only the first tag, as on 7.1,
+  // although the literal holds every tag. Collect them all, as classic presents them.
+  const propertyTags = new WeakMap<ForeignNode, readonly ForeignNode[]>()
+  const jsdocPropertyTagsOf = (node: ForeignNode) => {
+    const cached = propertyTags.get(node)
+    if (cached !== undefined) return cached
+    const tags: ForeignNode[] = []
+    ;(node as UnstableNode).forEachChild((child) => {
+      tags.push(child)
+    })
+    const list = Object.assign(tags, {
+      pos: tags[0]?.pos ?? node.pos,
+      end: tags[tags.length - 1]?.end ?? node.end,
+    })
+    propertyTags.set(node, list)
+    return list
+  }
+
   const ast = createForeignAst({
     kindOf: (node) => syntaxKindOf(node.kind),
     posOf: (node) => node.pos,
     nodeFlagsOf: (node) => nodeFlagsOf(node.flags),
-    childOf: (node, _kind, property) => (node as UnstableNode)[property],
+    childOf: (node, kind, property) =>
+      kind === SyntaxKind.JSDocTypeLiteral && property === 'jsdocPropertyTags'
+        ? jsdocPropertyTagsOf(node)
+        : (node as UnstableNode)[property],
     dataOf,
     sourceFile: {
       fileName: (sourceFile) => (sourceFile as UnstableNode).fileName as string,
