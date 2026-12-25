@@ -16,7 +16,12 @@ import { enumsByOption } from '../enumsByOption'
 import { guardChecker } from '../guardChecker'
 import { lazy } from '../lazy'
 import { locateDiagnostics } from '../locateDiagnostics'
-import { type DefaultsMode, markFromConfigFile, prepareConfigJson } from '../prepareConfigJson'
+import {
+  type DefaultsMode,
+  isFromConfigFile,
+  markFromConfigFile,
+  prepareConfigJson,
+} from '../prepareConfigJson'
 import type {
   DocumentIdentifier,
   JsonConfigFileLocation,
@@ -94,6 +99,50 @@ const fitBundlerToModule = (json: ConfigJson, defaultKeys: ReadonlySet<string>, 
         applied,
       }),
     ),
+  }
+}
+
+// TypeScript 5.x reports TS5103 for an `ignoreDeprecations` value it does not know, such as
+// the '6.0' of 6.x and 7.x. The installed version is asked, so this follows its own rules.
+const invalidIgnoreDeprecations = 5103
+
+const acceptsIgnoreDeprecations = (ts: ClassicTypeScript, value: string) =>
+  !ts
+    .createProgram({
+      rootNames: [],
+      options: { ignoreDeprecations: value, noLib: true },
+      host: ts.createCompilerHost({}),
+    })
+    .getOptionsDiagnostics()
+    .some(({ code }) => code === invalidIgnoreDeprecations)
+
+// Values to try, in order, when the installed version rejects the requested one.
+const ignoreDeprecationsFallbacks = ['5.0']
+
+/**
+ * Replaces an `ignoreDeprecations` value the installed TypeScript rejects with the first
+ * fallback it accepts, or drops it. Options from a tsconfig keep the rejection, as `tsc` reports it.
+ */
+const fitIgnoreDeprecations = (
+  ts: ClassicTypeScript,
+  json: ConfigJson,
+  defaultKeys: ReadonlySet<string>,
+  fromConfigFile: boolean,
+) => {
+  const requested = json.ignoreDeprecations
+  if (fromConfigFile || typeof requested !== 'string' || acceptsIgnoreDeprecations(ts, requested)) {
+    return { json, approximations: [] }
+  }
+  const applied = ignoreDeprecationsFallbacks.find((value) => acceptsIgnoreDeprecations(ts, value))
+  const approximation: Approximation = {
+    option: 'ignoreDeprecations',
+    source: defaultKeys.has('ignoreDeprecations') ? 'default' : 'explicit',
+    requested,
+    applied,
+  }
+  return {
+    json: withoutUndefined({ ...json, ignoreDeprecations: applied }),
+    approximations: [approximation],
   }
 }
 
@@ -330,7 +379,13 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     const { configFilePath, ...userOptions } = options
     const prepared = prepareConfigJson(userOptions, defaults)
     const adapted = adaptConfigJson(prepared.json, prepared.defaultKeys, support)
-    const fitted = fitBundlerToModule(adapted.json, prepared.defaultKeys, major)
+    const deprecations = fitIgnoreDeprecations(
+      ts,
+      adapted.json,
+      prepared.defaultKeys,
+      isFromConfigFile(options),
+    )
+    const fitted = fitBundlerToModule(deprecations.json, prepared.defaultKeys, major)
     const classicOptions = toClassicOptions(fitted.json, configFilePath)
     const host = ts.createCompilerHost(classicOptions)
     host.getCurrentDirectory = () => currentDirectory
@@ -341,7 +396,11 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     })
     return {
       program: wrapProgram(program, fromClassicOptions(classicOptions)),
-      approximations: [...adapted.approximations, ...fitted.approximations],
+      approximations: [
+        ...adapted.approximations,
+        ...deprecations.approximations,
+        ...fitted.approximations,
+      ],
     }
   }
 

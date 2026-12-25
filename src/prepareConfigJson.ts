@@ -18,7 +18,7 @@ const fromConfigFile = Symbol.for('typescript-bridge.fromConfigFile')
 export const markFromConfigFile = (options: CompilerOptions): CompilerOptions =>
   Object.assign({}, options, { [fromConfigFile]: true })
 
-const isFromConfigFile = (options: CompilerOptions) => fromConfigFile in options
+export const isFromConfigFile = (options: CompilerOptions) => fromConfigFile in options
 
 // With these modules every TypeScript version derives the resolution from the module
 // (node16 → node16, amd → classic, ...), so the 7.1 default must not override it.
