@@ -177,6 +177,33 @@ describe.each([...olderVersions, '7.1'])('on TypeScript %s', (version) => {
   })
 })
 
+describe.each([
+  { json: { files: [] }, code: 18002 },
+  { json: { include: ['nothing'] }, code: 18003 },
+])('parseJsonConfigFileContent reports TS$code on TypeScript 7.0', ({ json, code }) => {
+  it('matches 7.1 without a config file name, even on repeated calls', () => {
+    using api = openAPI('7.0')
+    using reference = openAPI('7.1')
+    const location = { configDirectory: 'src' }
+    const expected = reference.parseJsonConfigFileContent(json, location).errors
+    expect(expected.map(({ code }) => code)).toEqual([code])
+    expect(expected[0]?.text).toContain("config file ''")
+    for (let call = 0; call < 2; call += 1) {
+      expect(api.parseJsonConfigFileContent(json, location).errors).toEqual(expected)
+    }
+  })
+
+  it('preserves an explicitly supplied config file name', () => {
+    using api = openAPI('7.0')
+    using reference = openAPI('7.1')
+    const location = { configFileName: 'src/custom.json' }
+    const expected = reference.parseJsonConfigFileContent(json, location).errors
+    expect(expected.map(({ code }) => code)).toEqual([code])
+    expect(expected[0]?.text).toContain('/src/custom.json')
+    expect(api.parseJsonConfigFileContent(json, location).errors).toEqual(expected)
+  })
+})
+
 it('takes the first object of a list on TypeScript 7.0, as 7.1 does', () => {
   const text = '[1, { "files": ["a.ts"] }]'
   using api = openAPI('7.0')

@@ -129,6 +129,19 @@ const withoutLocation = ({
   ...diagnostic
 }: Diagnostic): Diagnostic => ({ ...diagnostic, pos: -1, end: -1 })
 
+/** Matches 7.1's diagnostics for JSON that has no config file name. */
+export const withoutVirtualConfigName = (diagnostic: Diagnostic, name: string): Diagnostic => {
+  const { messageChain, relatedInformation } = diagnostic
+  return withoutUndefined({
+    ...(diagnostic.fileName === name ? withoutLocation(diagnostic) : diagnostic),
+    text: diagnostic.text.replaceAll(name, '').replaceAll(basename(name), ''),
+    messageChain: messageChain?.map((message) => withoutVirtualConfigName(message, name)),
+    relatedInformation: relatedInformation?.map((related) =>
+      withoutVirtualConfigName(related, name),
+    ),
+  })
+}
+
 /**
  * The unstable backend: TypeScript 7.0, whose API only builds programs from tsconfig
  * files. `createProgram` writes an in-memory tsconfig that the compiler reads through
@@ -593,7 +606,11 @@ export const createUnstableBackend = (
       options: configFileName === undefined ? unnamedOptions : parsed.options,
       // The text is generated, so a position in it means nothing to the caller.
       errors: parsed.errors.map((error) =>
-        error.fileName === name ? withoutLocation(error) : error,
+        configFileName === undefined
+          ? withoutVirtualConfigName(error, name)
+          : error.fileName === name
+            ? withoutLocation(error)
+            : error,
       ),
     }
   }
