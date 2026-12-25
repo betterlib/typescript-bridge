@@ -60,6 +60,22 @@ for (const [name, extra] of [
     `{ "compilerOptions": { ${extra}"strict": true, "skipLibCheck": true, "module": "esnext", "moduleResolution": "node", "baseUrl": "./src", "paths": { "@/*": ["*"] }, "types": [] }, "files": ["src/main.ts"] }`,
   )
 
+const invalidPaths = [
+  { paths: { a: 'b' }, expected: { a: [] }, codes: [] },
+  { paths: ['x'], expected: undefined, codes: [5024] },
+  { paths: { a: [1] }, expected: { a: [] }, codes: [] },
+  {
+    paths: { a: ['one', null, 'two'], b: null },
+    expected: { a: ['one', 'two'], b: [] },
+    codes: [],
+  },
+].map(({ paths, expected, codes }, index) => {
+  const config = { compilerOptions: { paths }, files: ['a.ts'] }
+  const file = `paths-${index}.json`
+  write(file, JSON.stringify(config))
+  return { file, config, expected, codes }
+})
+
 const tscErrorCodes = (version: Version, args: readonly string[]) => {
   const tsc = fileURLToPath(
     new URL(`../node_modules/typescript-${version}/bin/tsc`, import.meta.url),
@@ -94,6 +110,27 @@ describe.each(versions)('TypeScript %s', (version) => {
   it('throws for a config file that does not exist, like TypeScript 7.1', () => {
     using api = openAPI()
     expect(() => api.parseConfigFile('missing.json')).toThrow(/could not read file/)
+  })
+
+  it.each(invalidPaths)(
+    'parses malformed mappings in $file',
+    ({ file, config, expected, codes }) => {
+      using api = openAPI()
+      for (const parsed of [
+        api.parseJsonConfigFileContent(config, { configDirectory: '.' }),
+        api.parseConfigFile(file),
+      ]) {
+        expect(parsed.options.paths).toEqual(expected)
+        expect(parsed.errors.map(({ code }) => code)).toEqual(codes)
+      }
+    },
+  )
+
+  it('reports a non-array paths target as a program diagnostic', () => {
+    using api = openAPI()
+    // @ts-expect-error An untyped caller can supply a string instead of an array.
+    using program = api.createProgram(['a.ts'], { paths: { a: 'b' } })
+    expect(program.getProgramDiagnostics().map(({ code }) => code)).toEqual([5063])
   })
 
   it('resolves paths from a tsconfig in a subdirectory against that directory', () => {

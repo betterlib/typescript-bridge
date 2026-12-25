@@ -160,14 +160,12 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     )
     // Without a `baseUrl`, classic TypeScript resolves `paths` against `pathsBasePath`, which
     // has no 7.1 counterpart. Absolute mappings resolve the same way without it.
-    if (paths !== undefined) {
-      converted.paths =
-        rest.baseUrl === undefined
-          ? absolutizePaths(
-              paths as Record<string, string[]>,
-              typeof pathsBasePath === 'string' ? pathsBasePath : currentDirectory,
-            )
-          : paths
+    if (paths && typeof paths === 'object' && !Array.isArray(paths)) {
+      const base = typeof pathsBasePath === 'string' ? pathsBasePath : currentDirectory
+      converted.paths = absolutizePaths(
+        paths as Record<string, unknown>,
+        rest.baseUrl === undefined ? base : undefined,
+      )
     }
     return converted as CompilerOptions
   }
@@ -347,6 +345,27 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     }
   }
 
+  const configDiagnostics = (
+    options: ClassicCompilerOptions,
+    errors: readonly ClassicDiagnostic[],
+  ) => {
+    const diagnostics = fromClassicDiagnostics(errors)
+    // Some classic versions accept an array as an object. Others already report TS5024.
+    if (
+      Array.isArray(options.paths) &&
+      !diagnostics.some(({ code, text }) => code === 5024 && text.includes("'paths'"))
+    ) {
+      diagnostics.push({
+        code: 5024,
+        category: 1,
+        text: "Compiler option 'paths' requires a value of type object.",
+        pos: -1,
+        end: -1,
+      })
+    }
+    return diagnostics
+  }
+
   const parseConfigFile = (file: DocumentIdentifier): ParsedCommandLine => {
     const configFileName = toFileName(file, currentDirectory)
     const parsed = ts.getParsedCommandLineOfConfigFile(configFileName, undefined, {
@@ -360,7 +379,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     return withoutUndefined({
       fileNames: parsed.fileNames,
       options: markFromConfigFile(fromClassicOptions(parsed.options)),
-      errors: fromClassicDiagnostics(parsed.errors),
+      errors: configDiagnostics(parsed.options, parsed.errors),
       ...configFileFields(toPlainJson(parsed.raw), configFileName),
     })
   }
@@ -405,7 +424,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     return withoutUndefined({
       fileNames: parsed.fileNames,
       options: markFromConfigFile(fromClassicOptions(parsed.options)),
-      errors: fromClassicDiagnostics(errors),
+      errors: configDiagnostics(parsed.options, errors),
       ...configFileFields(toPlainJson(parsed.raw), sourceFile.fileName),
     })
   }
