@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
 
+# The ruleset of `main` requires every job except the macOS one, by name.
 jobs:
   static:
     runs-on: ubuntu-latest
@@ -47,19 +48,6 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - run: npm run test -- --shard=${{ matrix.shard }}/2
-
-  # The required checks `test (22)` and `test (24)`, which keep their names however the jobs
-  # above are split. It always runs, because GitHub counts a skipped required check as passed.
-  test:
-    needs: [static, vitest]
-    if: always()
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: [22, 24]
-    steps:
-      - if: needs.static.result != 'success' || needs.vitest.result != 'success'
-        run: exit 1
 
   # The package supports older Node.js than the toolchain does, so it is built on a
   # current release and the built files run on the oldest supported ones.
