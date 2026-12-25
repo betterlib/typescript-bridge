@@ -275,6 +275,27 @@ export const createClassicAst = (ts: ClassicAstTypeScript) => {
     (node.hasExtendedUnicodeEscape ? TokenFlags.ExtendedUnicodeEscape : 0) |
     (node.isUnterminated ? TokenFlags.Unterminated : 0)
 
+  // Classic parsers normalize bigint text and do not keep its numeric flags.
+  const bigIntLiteralFlags = (node: ClassicNode) => {
+    const text =
+      node.pos < 0
+        ? (node.text as string)
+        : (node as ClassicNode & { getText: () => string }).getText()
+    let flags = text.includes('_') ? TokenFlags.ContainsSeparator : TokenFlags.None
+    switch (text.slice(0, 2).toLowerCase()) {
+      case '0x':
+        flags |= TokenFlags.HexSpecifier
+        break
+      case '0b':
+        flags |= TokenFlags.BinarySpecifier
+        break
+      case '0o':
+        flags |= TokenFlags.OctalSpecifier
+        break
+    }
+    return flags
+  }
+
   const isSingleQuoted = (node: ForeignNode) => {
     const isBuilt = node.pos < 0
     if (isBuilt) return (node as ClassicNode).singleQuote === true
@@ -329,8 +350,9 @@ export const createClassicAst = (ts: ClassicAstTypeScript) => {
           case SyntaxKind.StringLiteral:
             return stringLiteralFlags(classic, node)
           case SyntaxKind.NumericLiteral:
-          case SyntaxKind.BigIntLiteral:
             return tokenFlagsOf((classic.numericLiteralFlags as number | undefined) ?? 0)
+          case SyntaxKind.BigIntLiteral:
+            return bigIntLiteralFlags(classic)
           default:
             return 0
         }
