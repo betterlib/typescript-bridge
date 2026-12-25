@@ -44,6 +44,11 @@ export const features: readonly Feature[] = [
   ...checkerMethods.map((method): CheckerFeature => `checker.${method}`),
 ]
 
+const knownFeatures = new Set<string>(features)
+
+export const isFeature = (value: unknown): value is Feature =>
+  typeof value === 'string' && knownFeatures.has(value)
+
 export const checkerMethodOf = (feature: Feature) =>
   feature.startsWith('checker.') ? (feature.slice('checker.'.length) as CheckerMethod) : undefined
 
