@@ -144,6 +144,14 @@ Only stable releases are supported. A prerelease (beta, RC or nightly) of a vers
 
 Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
 
+## Contributors
+
+Thanks to [all contributors](https://github.com/betterlib/typescript-bridge/graphs/contributors)!
+
+<a href="https://github.com/betterlib/typescript-bridge/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=betterlib/typescript-bridge" alt="Contributors to typescript-bridge" />
+</a>
+
 ## License
 
 Distributed under the [Apache License 2.0](./LICENSE). The JSON schemas and the document URI conversion come from TypeScript 7.1; see [NOTICE](./NOTICE).
