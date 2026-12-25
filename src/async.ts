@@ -11,6 +11,7 @@ export { API } from './asyncApi'
 export type { BackendInfo, BackendKind } from './backend/loadBackend'
 export { findTypeScriptInstallations, UnsupportedTypeScriptError } from './backend/loadBackend'
 export type { Capability, CheckerFeature, Feature } from './capability'
+export { features } from './capability'
 export type {
   BigIntLiteralType,
   BooleanLiteralType,

@@ -88,7 +88,7 @@ api.bridge.approximationsOf(program)
 // [{ option: 'target', source: 'default', requested: 'es2026', applied: 'es2022' }, ...]
 ```
 
-With `approximation: 'error'`, an option you set explicitly that cannot be honored throws an `ApproximationError` instead. `api.bridge.capability(feature)` tells whether a feature is `native`, `emulated` or `unavailable` on the loaded backend.
+With `approximation: 'error'`, an option you set explicitly that cannot be honored throws an `ApproximationError` instead. `api.bridge.capability(feature)` tells whether a feature is `native`, `emulated` or `unavailable` on the loaded backend. The exported `features` list names every feature `capability` accepts, so tools can print a support table or check their requirements in a loop.
 
 ### Syntax trees and the checker
 

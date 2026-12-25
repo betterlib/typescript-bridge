@@ -3,11 +3,12 @@ import { once } from 'node:events'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { features } from '../src/capability'
+import { features as asyncFeatures } from '../src/async'
 import {
   API,
   type Checker,
   type Diagnostic,
+  features,
   findTypeScriptInstallations,
   UnavailableError,
   UnsupportedTypeScriptError,
@@ -74,6 +75,14 @@ describe('Program', () => {
       types: [],
       configFilePath: `${api.getCurrentDirectory()}/tsconfig.json`,
     })
+  })
+})
+
+describe('features', () => {
+  it('exports the feature list from the sync and async entry points', () => {
+    expect(features).toContain('getSourceFile')
+    expect(features).toContain('getProject')
+    expect(asyncFeatures).toEqual(features)
   })
 })
 

@@ -30,6 +30,8 @@ const programFeatures = [
   'programDiagnostics',
   'globalDiagnostics',
   'configFileParsingDiagnostics',
+  'getSourceFile',
+  'getProject',
 ] as const
 type ProgramFeature = (typeof programFeatures)[number]
 
@@ -68,6 +70,9 @@ const classicCapability = (feature: ProgramFeature): Capability => {
     case 'getEffectiveTypeRoots':
     case 'getTsBuildInfoEmitOutputFilePath':
     case 'getDefaultFormatCodeSettings':
+    // The AST and checker are wrapped into the 7.1 shape.
+    case 'getSourceFile':
+    case 'getProject':
       return 'emulated'
     default:
       return unreachable(feature)
@@ -92,6 +97,9 @@ const unstableCapability = (feature: ProgramFeature): Capability => {
     case 'getEffectiveTypeRoots':
     case 'getTsBuildInfoEmitOutputFilePath':
     case 'getDefaultFormatCodeSettings':
+    // The AST and checker are wrapped into the 7.1 shape.
+    case 'getSourceFile':
+    case 'getProject':
       return 'emulated'
     case 'parseCommandLine':
       return 'unavailable'
