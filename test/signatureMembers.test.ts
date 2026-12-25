@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isCallExpression, isNewExpression, type Node } from '../src/ast'
+import { isCallExpression, isIdentifier, isNewExpression, type Node } from '../src/ast'
 import { API as AsyncAPI } from '../src/async'
 import { API, type Symbol as CheckerSymbol, type Signature, UnavailableError } from '../src/sync'
 
@@ -68,6 +68,41 @@ const signaturesOf = (version: string) => {
   return answers
 }
 
+const parameterDocs = (version: string) => {
+  using api = new API({ cwd: fixture, typescript: `typescript-${version}` })
+  using program = api.createProgram(['signatures.ts', 'parameters.js'], {
+    allowJs: true,
+    types: [],
+  })
+  const { checker } = program.getProject()
+  const read = (file: string, name: string) => {
+    const source = program.getSourceFile(file)
+    let symbol: CheckerSymbol | undefined
+    const visit = (node: Node) => {
+      if (isIdentifier(node) && node.getText() === name)
+        symbol ??= checker.getSymbolAtLocation(node)
+      node.forEachChild(visit)
+    }
+    if (source) visit(source)
+    if (!symbol) throw new Error(`Missing ${name} in ${file}`)
+    return {
+      comment: checker.getDocumentationCommentOfSymbol(symbol),
+      tags: checker.getJsDocTagsOfSymbol(symbol),
+    }
+  }
+  return {
+    typeParameter: read('signatures.ts', 'Input'),
+    parameter: read('signatures.ts', 'input'),
+    jsParameter: read('parameters.js', 'options'),
+    property: read('parameters.js', 'label'),
+    inlineTags: read('parameters.js', 'count').tags,
+    nestedTags: read('parameters.js', 'opts').tags,
+    nameFirstTags: read('parameters.js', 'config').tags,
+  }
+}
+
+const expectedParameterDocs = parameterDocs('7.1')
+
 const documentationOf = (version: string) => {
   const { api, checker, exported } = open(version)
   using _ = api
@@ -112,6 +147,10 @@ const expectedSignaturesOn = (version: string) => {
 describe.each(['4.9', '5.0', '5.9', '6.0', '7.0'])('Members on TypeScript %s', (version) => {
   it('describes signatures as TypeScript 7.1 does', () => {
     expect(signaturesOf(version)).toEqual(expectedSignaturesOn(version))
+  })
+
+  it('reads parameter and property tags as TypeScript 7.1 does', () => {
+    expect(parameterDocs(version)).toEqual(expectedParameterDocs)
   })
 
   it('reads the documentation of symbols as TypeScript 7.1 does', () => {
