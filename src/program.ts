@@ -97,7 +97,10 @@ export type ParsedCommandLine = {
   /**
    * The project's options. Passing this object, or a spread copy of it, to
    * `createProgram` keeps the defaults of the installed TypeScript version, so the
-   * program matches what that version's `tsc` would build.
+   * program matches what that version's `tsc` would build. A copy made with
+   * `structuredClone` or JSON does so too if it has a `configFilePath`, which
+   * `parseJsonConfigFileContent` leaves out when it is given a `configDirectory`.
+   * For such options, set `defaults: 'native'` in the API options.
    */
   options: CompilerOptions
   errors: readonly Diagnostic[]

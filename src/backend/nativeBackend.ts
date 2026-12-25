@@ -73,7 +73,7 @@ export const createNativeBackend = (ts: NativeTypeScript, currentDirectory: stri
     const prepared = prepareConfigJson(options, defaults)
     const { json, defaultKeys } = prepared
     // Set by parseConfigFile, never written in a tsconfig, so its parser calls them unknown.
-    const { configFilePath: _config, pathsBasePath: _paths, ...checkedJson } = json
+    const { pathsBasePath: _paths, ...checkedJson } = json
     learnOptions(checkedJson)
     const unknown = new Set(Object.keys(checkedJson).filter((option) => !knownOptions.get(option)))
     // A spread copy keeps the symbol that marks options from parseConfigFile.

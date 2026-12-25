@@ -18,7 +18,12 @@ const fromConfigFile = Symbol.for('typescript-bridge.fromConfigFile')
 export const markFromConfigFile = (options: CompilerOptions): CompilerOptions =>
   Object.assign({}, options, { [fromConfigFile]: true })
 
-export const isFromConfigFile = (options: CompilerOptions) => fromConfigFile in options
+/**
+ * `structuredClone` and JSON lose the marker but keep `configFilePath`, which TypeScript sets on
+ * the options of a tsconfig, so either one tells where the options came from.
+ */
+export const isFromConfigFile = (options: CompilerOptions) =>
+  fromConfigFile in options || Boolean(options.configFilePath)
 
 // With these modules every TypeScript version derives the resolution from the module
 // (node16 → node16, amd → classic, ...), so the 7.1 default must not override it.
@@ -58,7 +63,8 @@ export const prepareConfigJson = (
   options: CompilerOptions,
   defaultsMode: DefaultsMode | undefined,
 ) => {
-  const json = toConfigJson(options)
+  const { configFilePath: _origin, ...writtenOptions } = options
+  const json = toConfigJson(writtenOptions)
   const mode = defaultsMode ?? (isFromConfigFile(options) ? 'native' : 'latest')
   const defaults = mode === 'native' ? {} : latestDefaultsFor(options, json)
   return {

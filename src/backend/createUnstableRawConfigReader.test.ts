@@ -10,7 +10,7 @@ it('reads every config once, however many paths of `extends` lead to it', () => 
       reads.push(fileName)
       const level = Number(/\d+/.exec(fileName)?.[0])
       const next = `${level + 1}.json`
-      return JSON.stringify(level === levels ? { files: ['a.ts'] } : { extends: [next, next] })
+      return level === levels ? { files: ['a.ts'] } : { extends: [next, next] }
     },
   )
 

@@ -49,7 +49,7 @@ Pass `typescript: '<module specifier>'` to drive another installation, such as a
 
 ### Defaults
 
-Options read from a tsconfig keep the installed TypeScript's own defaults, so results match its `tsc`. Options you pass to `createProgram` directly get the TypeScript 7.1 defaults (`strict`, `target: es2026`, a `module` that follows the target, `moduleResolution: bundler`, and so on). Options you set are never overwritten. Use `defaults: 'native'` or `defaults: 'latest'` to choose for every program.
+Options read from a tsconfig keep the installed TypeScript's own defaults, so results match its `tsc`. Options you pass to `createProgram` directly get the TypeScript 7.1 defaults (`strict`, `target: es2026`, a `module` that follows the target, `moduleResolution: bundler`, and so on). Options you set are never overwritten. This also holds for copies of a tsconfig's options, such as those sent to a worker thread. Use `defaults: 'native'` or `defaults: 'latest'` to choose for every program.
 
 ### Reading and changing configs
 

@@ -1,5 +1,4 @@
 import { dirname, isAbsolute, relative, sep } from 'node:path'
-import { parseConfigText } from '../parseConfigText'
 
 type RawConfig = Record<string, unknown>
 
@@ -20,7 +19,7 @@ const relativeTo = (directory: string, path: unknown) =>
  */
 export const createUnstableRawConfigReader = (
   resolveExtended: (specifier: string, directory: string) => string | undefined,
-  readText: (fileName: string) => string,
+  readConfig: (fileName: string) => RawConfig | undefined,
 ) => {
   type Result = { raw: RawConfig | undefined; circularity: readonly string[] | undefined }
   const read = (
@@ -43,7 +42,7 @@ export const createUnstableRawConfigReader = (
     chain: readonly string[],
     finished: Map<string, Result>,
   ): Result => {
-    const own = parseConfigText(readText(configFileName)).config
+    const own = readConfig(configFileName)
     if (own === undefined) return { raw: undefined, circularity: undefined }
     const directory = dirname(configFileName)
     const bases = [own.extends].flat().flatMap((specifier) => {

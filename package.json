@@ -147,7 +147,6 @@
     "smoke:tarball": "node scripts/smoke-tarball.mjs"
   },
   "dependencies": {
-    "jsonc-parser": "^3.3.1",
     "semver": "^7.8.6"
   },
   "devDependencies": {
