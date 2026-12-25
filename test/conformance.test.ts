@@ -180,6 +180,33 @@ describe.each(versions)('TypeScript %s', (version) => {
     )
   })
 
+  it.each([
+    [{ strict: 'yes' }, ["'strict' requires a value of type boolean."]],
+    [{ types: 'node' }, ["'types' requires a value of type Array."]],
+    [{ types: ['node', 1] }, ["'types' requires a value of type string."]],
+    [{ outDir: 5 }, ["'outDir' requires a value of type string."]],
+    [{ strict: {} }, ["'strict' requires a value of type boolean."]],
+    [{ paths: ['x'] }, ["'paths' requires a value of type object."]],
+    [
+      { strict: 'yes', outDir: 5 },
+      ["'strict' requires a value of type boolean.", "'outDir' requires a value of type string."],
+    ],
+  ])('rejects options of the wrong type: %j', (invalid, messages) => {
+    using api = openAPI(version)
+    const create = (options: object) => api.createProgram(['a.ts'], options)
+    // Accepted values of the same options come first, as backends remember what they asked about.
+    create({ strict: true, types: [], outDir: 'out', paths: {} }).dispose()
+    create({ strict: null, outDir: null }).dispose()
+    for (const _attempt of ['first', 'second']) {
+      expect(() => create(invalid)).toThrow(TypeError)
+      for (const message of messages) {
+        expect(() => create(invalid)).toThrow(`Compiler option ${message}`)
+      }
+    }
+    using program = create({ strict: null, outDir: null })
+    expect(program.getProgramDiagnostics()).toEqual([])
+  })
+
   it('reports option errors without a location, as TypeScript 7.1 does', () => {
     using api = openAPI(version)
     // Rejected by every version: 4.9 needs amd or system modules, 7.x removed the option.

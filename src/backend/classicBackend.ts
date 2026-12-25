@@ -29,6 +29,7 @@ import type {
   Program,
   ReadConfigFileResponse,
 } from '../program'
+import { rejectedOptionsError, wrongOptionType } from '../rejectedOptionsError'
 import { toFileName } from '../toFileName'
 import { toPlainJson } from '../toPlainJson'
 import type { SourceFile } from '../typescript71/dist/ast/ast'
@@ -221,11 +222,8 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
 
   const toClassicOptions = (json: ConfigJson, configFilePath: unknown) => {
     const { options, errors } = ts.convertCompilerOptionsFromJson(json, currentDirectory)
-    if (errors.length > 0) {
-      throw new Error(
-        `TypeScript ${ts.version} rejected compiler options: ${errors.map((error) => toDiagnostic(error).text).join(' ')}`,
-      )
-    }
+    const rejections = configDiagnostics(options, errors)
+    if (rejections.length > 0) throw rejectedOptionsError(ts.version, rejections)
     return configFilePath === undefined ? options : { ...options, configFilePath }
   }
 
@@ -411,10 +409,10 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     // Some classic versions accept an array as an object. Others already report TS5024.
     if (
       Array.isArray(options.paths) &&
-      !diagnostics.some(({ code, text }) => code === 5024 && text.includes("'paths'"))
+      !diagnostics.some(({ code, text }) => code === wrongOptionType && text.includes("'paths'"))
     ) {
       diagnostics.push({
-        code: 5024,
+        code: wrongOptionType,
         category: 1,
         text: "Compiler option 'paths' requires a value of type object.",
         pos: -1,

@@ -17,6 +17,7 @@ import type {
   ReadConfigFileResponse,
 } from '../program'
 import { type ProgramRequest, programRequests } from '../programRequests'
+import { rejectedOptionsError, wrongOptionType } from '../rejectedOptionsError'
 import { unhonoredApproximations } from '../unhonoredApproximations'
 
 /** The members of `typescript/sync` (TypeScript 7.1 and later) that the native backend uses. */
@@ -41,27 +42,47 @@ export type NativeTypeScript = {
   }
 }
 
+const typeName = (value: unknown) => {
+  if (value === null) return 'null'
+  return Array.isArray(value) ? 'array' : typeof value
+}
+
+const optionTypeKey = (option: string, value: unknown) =>
+  [option, typeName(value), ...(Array.isArray(value) ? new Set(value.map(typeName)) : [])].join(' ')
+
 /**
  * The native backend: TypeScript 7.1 and later, whose API already has the bridge's
  * shape. Programs get the same dispose behavior and reported options as on the other
  * backends, and 7.1's own defaults are the latest ones.
  */
-export const createNativeBackend = (ts: NativeTypeScript, currentDirectory: string) => {
+export const createNativeBackend = (
+  ts: NativeTypeScript,
+  currentDirectory: string,
+  version: string,
+) => {
   const api = new ts.API({ cwd: currentDirectory })
   const livePrograms = new Set<Program>()
   const knownOptions = new Map<string, boolean>()
+  const acceptedTypes = new Set<string>()
 
-  // 7.1's createProgram silently takes options it does not know, but its tsconfig parser
-  // reports them, so each option is asked about once.
+  // 7.1's createProgram silently takes options it does not know and values of the wrong type, but
+  // its tsconfig parser reports them, so each option is asked about once per type of its value.
   const learnOptions = (json: ConfigJson) => {
-    const unasked = Object.entries(json).filter(([option]) => !knownOptions.has(option))
+    const unasked = Object.entries(json).filter(
+      ([option, value]) => !acceptedTypes.has(optionTypeKey(option, value)),
+    )
     if (unasked.length === 0) return
     const { errors } = api.parseJsonConfigFileContent(
       { compilerOptions: Object.fromEntries(unasked), files: [] },
       { configDirectory: currentDirectory },
     )
+    const wrongTypes = errors.filter(({ code }) => code === wrongOptionType)
+    if (wrongTypes.length > 0) throw rejectedOptionsError(version, wrongTypes)
     const unknown = optionsNamedIn(errors, unknownOptionCodes)
-    for (const [option] of unasked) knownOptions.set(option, !unknown.has(option))
+    for (const [option, value] of unasked) {
+      knownOptions.set(option, !unknown.has(option))
+      acceptedTypes.add(optionTypeKey(option, value))
+    }
   }
 
   const createProgram = (

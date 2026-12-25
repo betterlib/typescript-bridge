@@ -170,6 +170,7 @@ export class API {
    * replaced by the closest value and listed by `api.bridge.approximationsOf(program)`.
    *
    * @throws {ApproximationError} With `approximation: 'error'`, when an explicitly set option cannot be honored.
+   * @throws {TypeError} When the value of an option has the wrong type or is not in its enum.
    */
   createProgram(
     rootFiles: readonly DocumentIdentifier[],
