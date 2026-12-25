@@ -26,6 +26,20 @@ export const enumOptionNames = [
 ] as const
 export type EnumOptionName = (typeof enumOptionNames)[number]
 
+const invalidValue = (option: string, value: unknown, hint = '') => {
+  const shown = typeof value === 'string' ? `'${value}'` : String(value)
+  return new TypeError(`Invalid value for compiler option '${option}': ${shown}.${hint}`)
+}
+
+// `value` is `never`, so that an enum member without a name is a type error.
+const invalidEnumValue = (option: EnumOptionName, enumName: string, value: never): never => {
+  throw invalidValue(
+    option,
+    value,
+    typeof value === 'string' ? ` Use the ${enumName} enum.` : undefined,
+  )
+}
+
 const targetName = (value: ScriptTarget) => {
   switch (value) {
     case 0:
@@ -61,7 +75,7 @@ const targetName = (value: ScriptTarget) => {
     case 100:
       throw new Error('ScriptTarget.JSON is not a valid compiler option value.')
     default:
-      return unreachable(value)
+      return invalidEnumValue('target', 'ScriptTarget', value)
   }
 }
 
@@ -96,7 +110,7 @@ const moduleName = (value: ModuleKind) => {
     case 200:
       return 'preserve'
     default:
-      return unreachable(value)
+      return invalidEnumValue('module', 'ModuleKind', value)
   }
 }
 
@@ -115,7 +129,7 @@ const moduleResolutionName = (value: ModuleResolutionKind) => {
     case 100:
       return 'bundler'
     default:
-      return unreachable(value)
+      return invalidEnumValue('moduleResolution', 'ModuleResolutionKind', value)
   }
 }
 
@@ -134,7 +148,7 @@ const jsxName = (value: JsxEmit) => {
     case 5:
       return 'react-jsxdev'
     default:
-      return unreachable(value)
+      return invalidEnumValue('jsx', 'JsxEmit', value)
   }
 }
 
@@ -147,7 +161,7 @@ const newLineName = (value: NewLineKind) => {
     case 2:
       return 'lf'
     default:
-      return unreachable(value)
+      return invalidEnumValue('newLine', 'NewLineKind', value)
   }
 }
 
@@ -162,7 +176,7 @@ const moduleDetectionName = (value: ModuleDetectionKind) => {
     case 3:
       return 'force'
     default:
-      return unreachable(value)
+      return invalidEnumValue('moduleDetection', 'ModuleDetectionKind', value)
   }
 }
 
@@ -199,9 +213,18 @@ const libName = (lib: string) => {
   return /^lib\.(.+)\.d\.ts$/.exec(name)?.[1] ?? name
 }
 
+const libNames = (value: unknown) => {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) throw invalidValue('lib', value, ' Use an array of names.')
+  return value.map((lib: unknown) => {
+    if (typeof lib !== 'string') throw invalidValue('lib', lib, ' Use names in the array.')
+    return libName(lib)
+  })
+}
+
 const configValue = (option: string, value: unknown, options: CompilerOptions) => {
   if (isEnumOptionName(option)) return enumValueName(option, options)
-  return option === 'lib' ? options.lib?.map(libName) : value
+  return option === 'lib' ? libNames(value) : value
 }
 
 /**
