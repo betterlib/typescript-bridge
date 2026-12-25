@@ -227,6 +227,79 @@ describe.each(olderVersions)('TypeScript %s', (version) => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('visits JSDoc parameter and property tag children in TypeScript 7.1 source order', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tsb-jsdoc-order-'))
+    try {
+      writeFileSync(
+        join(dir, 'jsdoc.ts'),
+        [
+          '/**',
+          ' * @typedef {Object} Point',
+          ' * @property {number} x type first',
+          ' * @property y {number} name first',
+          ' */',
+          'export const point = { x: 1, y: 2 }',
+          '/**',
+          ' * @typedef {Object} Named',
+          ' * @property z {number} name first',
+          ' */',
+          'export const named = { z: 3 }',
+          '/**',
+          ' * @param {string} a see {@link f}',
+          ' * @param b {number} name first',
+          ' */',
+          'export function f(a: string, b: number) { return [a, b] }',
+          '',
+        ].join('\n'),
+      )
+      const ordersOf = (targetVersion: string) => {
+        using api = new API({ cwd: dir, typescript: `typescript-${targetVersion}` })
+        using program = api.createProgram(['jsdoc.ts'], { noLib: true })
+        const sourceFile = program.getSourceFile('jsdoc.ts') as SourceFile
+        const tags = sourceFile.statements.flatMap((statement) =>
+          (statement.jsDoc ?? []).flatMap((doc) => doc.getChildren()),
+        )
+        const orderOf = (tag: Node) => {
+          const forEach: string[] = []
+          tag.forEachChild((child) => {
+            forEach.push(SyntaxKind[child.kind])
+          })
+          return { forEach, getChildren: tag.getChildren().map((child) => SyntaxKind[child.kind]) }
+        }
+        const propertyTags = tags
+          .filter((tag) => tag.kind === SyntaxKind.JSDocTypedefTag)
+          .flatMap((typedef) =>
+            typedef
+              .getChildren()
+              .filter((child) => child.kind === SyntaxKind.JSDocTypeLiteral)
+              .flatMap((typeLiteral) => typeLiteral.getChildren()),
+          )
+          .filter((tag) => tag.kind === SyntaxKind.JSDocPropertyTag)
+        return {
+          parameter: tags.filter((tag) => tag.kind === SyntaxKind.JSDocParameterTag).map(orderOf),
+          property: propertyTags.map(orderOf),
+        }
+      }
+      const actual = ordersOf(version)
+      const expected = ordersOf('7.1')
+      expect(actual.parameter).toHaveLength(2)
+      expect(expected.parameter).toHaveLength(2)
+      expect(actual.parameter).toEqual(expected.parameter)
+      expect(actual.parameter.flatMap((order) => order.forEach)).toContain('JSDocLink')
+      // #49: 7.0 returns only the first property tag of a type literal;
+      // that difference is not fixed here. The second typedef has a
+      // single name-first property tag, so both orders are still
+      // compared on 7.0.
+      expect(expected.property).toHaveLength(3)
+      expect(actual.property).toHaveLength(version === '7.0' ? 2 : 3)
+      expect(actual.property).toEqual(
+        version === '7.0' ? [expected.property[0], expected.property[2]] : expected.property,
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 // JavaScript with JSDoc types (part of #92). The full tree cannot match
@@ -272,18 +345,13 @@ describe.each(olderVersions)('JSDoc TypeScript %s', (version) => {
           ? expected.statements
           : expected.statements.filter((kind) => kind !== 'JSTypeAliasDeclaration'),
       )
-      // #49: for `@param {T} a`, 7.1 visits the type expression before
-      // the name; every other version visits the name first.
-      expect(actual.parameterTags).toHaveLength(expected.parameterTags.length)
+      // Parameter tag children are visited in source order, as in 7.1.
+      expect(actual.parameterTags).toEqual(expected.parameterTags)
+      expect(expected.parameterTags.length).toBeGreaterThan(0)
       // #51: 4.9 to 6.0 have no HasJSDoc flag, so it is always missing
       // there; 7.0 matches 7.1.
       expect(actual.hasJSDoc).toEqual(version === '7.0' ? expected.hasJSDoc : [])
       expect(expected.hasJSDoc.length).toBeGreaterThan(0)
-      for (const [index, children] of actual.parameterTags.entries()) {
-        const reference = expected.parameterTags[index] ?? []
-        expect([...children].sort()).toEqual([...reference].sort())
-        expect(children).not.toEqual(reference)
-      }
     } finally {
       expected.api.close()
       actual.api.close()
