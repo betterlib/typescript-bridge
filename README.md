@@ -105,7 +105,7 @@ const visit = (node: Node) => {
 visit(program.getSourceFile('index.ts')!)
 ```
 
-The checker covers the commonly used part of 7.1's checker. A method the installed TypeScript cannot answer throws an `UnavailableError`, and `api.bridge.capability('checker.<method>')` reports it as `unavailable` beforehand.
+The checker has every query method of 7.1's checker. A method the installed TypeScript cannot answer throws an `UnavailableError`, and `api.bridge.capability('checker.<method>')` reports it as `unavailable` beforehand.
 
 ### Asynchronous API
 
