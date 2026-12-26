@@ -105,7 +105,7 @@ const visit = (node: Node) => {
 visit(program.getSourceFile('index.ts')!)
 ```
 
-The checker covers the whole 7.1 checker surface: every checker method of 7.1, with every `getTypeAt*` form, and every `Type` and `Symbol` property and method, is declared in the bridge's types, and the examples cover the methods in use. A method the installed TypeScript cannot answer throws an `UnavailableError`, and `api.bridge.capability('checker.<method>')` reports it as `unavailable` beforehand.
+The checker has every query method of 7.1's checker. A method the installed TypeScript cannot answer throws an `UnavailableError`, and `api.bridge.capability('checker.<method>')` reports it as `unavailable` beforehand.
 
 ### Asynchronous API
 
