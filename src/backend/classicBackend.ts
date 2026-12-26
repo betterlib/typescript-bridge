@@ -274,6 +274,16 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
 
   const helpers = createApiHelpers(currentDirectory, () => ts.sys.useCaseSensitiveFileNames)
   const livePrograms = new Set<Program>()
+  // Parsed default library files, shared across programs of this API instance and released by
+  // close(). Only TypeScript's own document registry key is used: releasing a file in a
+  // DocumentRegistry when a program is disposed drops its refcount to zero and evicts it before
+  // the next program can reuse it, and using the key directly avoids IScriptSnapshot and
+  // jsDocParsingMode assertion coupling.
+  const documentRegistry = ts.createDocumentRegistry(
+    ts.sys.useCaseSensitiveFileNames,
+    currentDirectory,
+  )
+  const defaultLibFiles = new Map<string, ClassicSourceFile>()
 
   const wrapProgram = (program: ClassicProgram, compiledOptions: CompilerOptions): Program => {
     const guard = createDisposeGuard('program')
@@ -386,6 +396,48 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     const classicOptions = toClassicOptions(fitted.json, options.configFilePath)
     const host = ts.createCompilerHost(classicOptions)
     host.getCurrentDirectory = () => currentDirectory
+    // Only the installed TypeScript's own lib.*.d.ts files are cached, never a declaration file
+    // from the program being checked.
+    const defaultLibLocation =
+      host.getDefaultLibLocation?.() ?? dirname(host.getDefaultLibFileName(classicOptions))
+    let defaultLibDirectory = helpers.getCanonicalFileName(defaultLibLocation.replaceAll('\\', '/'))
+    while (defaultLibDirectory.endsWith('/')) defaultLibDirectory = defaultLibDirectory.slice(0, -1)
+    const bucket = documentRegistry.getKeyForCompilationSettings(classicOptions)
+    const { getSourceFile } = host
+    host.getSourceFile = (fileName, languageVersionOrOptions, onError, shouldCreateNew) => {
+      const name = helpers.getCanonicalFileName(fileName.replaceAll('\\', '/'))
+      const base = name.slice(defaultLibDirectory.length + 1)
+      const isDefaultLib =
+        !shouldCreateNew &&
+        name.startsWith(`${defaultLibDirectory}/`) &&
+        !base.includes('/') &&
+        (base === 'lib.d.ts' || (base.startsWith('lib.') && base.endsWith('.d.ts')))
+      if (!isDefaultLib)
+        return getSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNew)
+      const parse =
+        typeof languageVersionOrOptions === 'number'
+          ? languageVersionOrOptions
+          : [
+              languageVersionOrOptions.languageVersion,
+              languageVersionOrOptions.impliedNodeFormat,
+              languageVersionOrOptions.jsDocParsingMode,
+            ].join('|')
+      const key = `${bucket}\0${parse}\0${name}`
+      const cached = defaultLibFiles.get(key)
+      if (cached !== undefined) return cached
+      let failed = false
+      const parsed = getSourceFile(
+        fileName,
+        languageVersionOrOptions,
+        (message) => {
+          failed = true
+          onError?.(message)
+        },
+        shouldCreateNew,
+      )
+      if (parsed !== undefined && !failed) defaultLibFiles.set(key, parsed)
+      return parsed
+    }
     const program = ts.createProgram({
       rootNames: rootFiles.map((file) => toFileName(file, currentDirectory)),
       options: classicOptions,
@@ -527,6 +579,7 @@ export const createClassicBackend = (ts: ClassicTypeScript, currentDirectory: st
     checkerCapability: (method: CheckerMethod) => classicCheckerCapability(probeChecker(), method),
     close: () => {
       for (const program of livePrograms) program.dispose()
+      defaultLibFiles.clear()
     },
   }
 }

@@ -51,6 +51,10 @@ export type ClassicTypeScript = ClassicAstTypeScript &
       readFile: ClassicSystem['readFile'],
     ) => ClassicParsedCommandLine
     createCompilerHost: (options: ClassicCompilerOptions) => ClassicCompilerHost
+    createDocumentRegistry: (
+      useCaseSensitiveFileNames: boolean,
+      currentDirectory: string,
+    ) => ClassicDocumentRegistry
     createProgram: (options: {
       rootNames: readonly string[]
       options: ClassicCompilerOptions
@@ -73,8 +77,29 @@ export type ClassicParseConfigFileHost = ClassicSystem & {
   onUnRecoverableConfigFileDiagnostic: (diagnostic: ClassicDiagnostic) => void
 }
 
+export type ClassicSourceFileOptions =
+  | number
+  | {
+      languageVersion: number
+      impliedNodeFormat?: number
+      jsDocParsingMode?: number
+    }
+
 export type ClassicCompilerHost = {
   getCurrentDirectory: () => string
+  getSourceFile: (
+    fileName: string,
+    languageVersionOrOptions: ClassicSourceFileOptions,
+    onError?: (message: string) => void,
+    shouldCreateNewSourceFile?: boolean,
+  ) => ClassicSourceFile | undefined
+  getDefaultLibFileName: (options: ClassicCompilerOptions) => string
+  getDefaultLibLocation?: () => string
+}
+
+/** Only the key is used: it names the options TypeScript itself shares a source file over. */
+export type ClassicDocumentRegistry = {
+  getKeyForCompilationSettings: (options: ClassicCompilerOptions) => string
 }
 
 export type ClassicParsedCommandLine = {
