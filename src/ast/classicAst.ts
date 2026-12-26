@@ -258,6 +258,10 @@ export const createClassicAst = (ts: ClassicAstTypeScript) => {
         return property === 'comment' ? jsDocComment(classic) : classic[property]
       case SyntaxKind.JSDocTypeLiteral:
         return classic[property === 'jsdocPropertyTags' ? 'jsDocPropertyTags' : property]
+      case SyntaxKind.JSDocImplementsTag:
+      case SyntaxKind.JSDocAugmentsTag:
+        if (property === 'comment') return jsDocTagComment(classic, kind)
+        return classic[property === 'className' ? 'class' : property]
       default:
         if (
           property === 'comment' &&

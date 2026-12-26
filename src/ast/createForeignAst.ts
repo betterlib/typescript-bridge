@@ -480,8 +480,22 @@ export const createForeignAst = (adapter: ForeignAstAdapter) => {
     )
   }
 
+  // 7.1 also holds the class of `@implements` and `@extends` tags as a type reference,
+  // where older versions keep an expression with type arguments.
+  const isJSDocClassName = (foreign: ForeignNode) => {
+    const parent = foreign.parent
+    if (parent === undefined) return false
+    const parentKind = adapter.kindOf(parent)
+    return (
+      parentKind === SyntaxKind.JSDocImplementsTag || parentKind === SyntaxKind.JSDocAugmentsTag
+    )
+  }
+
   const presentedKindOf = (foreign: ForeignNode, kind: SyntaxKind) => {
-    if (kind === SyntaxKind.ExpressionWithTypeArguments && isTypeHeritageElement(foreign))
+    if (
+      kind === SyntaxKind.ExpressionWithTypeArguments &&
+      (isTypeHeritageElement(foreign) || isJSDocClassName(foreign))
+    )
       return SyntaxKind.TypeReference
     const parent = foreign.parent
     if (

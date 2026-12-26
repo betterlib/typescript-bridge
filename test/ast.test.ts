@@ -300,6 +300,57 @@ describe.each(olderVersions)('TypeScript %s', (version) => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('holds the class of JSDoc implements and extends tags as a type reference', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tsb-jsdoc-class-name-'))
+    try {
+      const source = [
+        '/**',
+        ' * @implements {Shape}',
+        ' * @extends {ns.Base<string>}',
+        ' * @augments {Other}',
+        ' */',
+        'class Impl {}',
+        '',
+      ].join('\n')
+      writeFileSync(join(dir, 'jsdoc.js'), source)
+      const summaryOf = (version: string) => {
+        using api = new API({ cwd: dir, typescript: `typescript-${version}` })
+        using program = api.createProgram(['jsdoc.js'], { noLib: true, allowJs: true })
+        const sourceFile = program.getSourceFile('jsdoc.js') as SourceFile
+        const tags = sourceFile.statements.flatMap((statement) =>
+          (statement.jsDoc ?? []).flatMap((doc) => doc.getChildren()),
+        )
+        return tags.map((tag) => {
+          const { className } = tag as unknown as {
+            className?: Node & {
+              typeName?: Node
+              typeArguments?: readonly Node[]
+            }
+          }
+          return {
+            tag: SyntaxKind[tag.kind],
+            children: tag.getChildren().map((child) => SyntaxKind[child.kind]),
+            className: className && SyntaxKind[className.kind],
+            typeName:
+              className?.typeName &&
+              `${SyntaxKind[className.typeName.kind]} ${className.typeName.getText()}`,
+            typeArguments: className?.typeArguments?.map((each) => each.getText()),
+            range: className && `${className.pos}-${className.end}`,
+          }
+        })
+      }
+      const expected = summaryOf('7.1')
+      expect(expected.map((each) => each.className)).toEqual([
+        'TypeReference',
+        'TypeReference',
+        'TypeReference',
+      ])
+      expect(summaryOf(version)).toEqual(expected)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 // JavaScript with JSDoc types (part of #92). The full tree cannot match
