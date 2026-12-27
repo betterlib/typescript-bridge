@@ -389,7 +389,8 @@ export const createClassicAst = (ts: ClassicAstTypeScript) => {
         return kind === SyntaxKind.TemplateHead ||
           kind === SyntaxKind.TemplateMiddle ||
           kind === SyntaxKind.TemplateTail
-          ? tokenFlagsOf((classic.templateFlags as number | undefined) ?? 0)
+          ? tokenFlagsOf((classic.templateFlags as number | undefined) ?? 0) |
+              (classic.hasExtendedUnicodeEscape ? TokenFlags.ExtendedUnicodeEscape : 0)
           : undefined
       case 'tokenFlags':
         switch (kind) {
