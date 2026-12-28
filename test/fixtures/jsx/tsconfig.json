@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "jsx": "preserve",
+    "target": "es2022",
+    "module": "esnext",
+    "strict": true,
+    "types": [],
+    "noEmit": true
+  },
+  "files": ["index.tsx"]
+}
