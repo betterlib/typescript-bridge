@@ -3,11 +3,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isIdentifier, type Node, SyntaxKind } from '../src/ast'
+import {
+  isIdentifier,
+  isJsxClosingElement,
+  isJsxOpeningElement,
+  isJsxSelfClosingElement,
+  type Node,
+  SyntaxKind,
+} from '../src/ast'
 import {
   API,
   type CheckerFeature,
   type Symbol as CheckerSymbol,
+  JsxEmit,
   UnavailableError,
 } from '../src/sync'
 
@@ -437,5 +445,145 @@ describe.each(['4.9', '5.9', '6.0', '7.0'] as const)('JSDoc TypeScript %s', (ver
       const typeDiffers = classic && (row.text === 'module' || row.text === 'exports')
       expect({ ...row, type: typeDiffers ? expected.type : row.type }).toEqual(expected)
     }
+  })
+})
+
+// JSX tag names across jsx modes (part of #92, regression guard for #172).
+// Tag names are matched by start/end position, not index, covering components,
+// intrinsic elements (including hyphenated names), and closing tags.
+const jsxFixture = fileURLToPath(new URL('fixtures/jsx/', import.meta.url))
+const jsxModes = [
+  ['preserve', JsxEmit.Preserve],
+  ['react', JsxEmit.React],
+  ['react-jsx', JsxEmit.ReactJSX],
+] as const
+
+const describeJsx = (version: Version, jsx: JsxEmit) => {
+  using api = new API({ cwd: jsxFixture, typescript: `typescript-${version}` })
+  const { fileNames, options } = api.parseConfigFile('tsconfig.json')
+  using program = api.createProgram(fileNames, { ...options, jsx })
+  const sourceFile = program.getSourceFile('index.tsx')
+  if (sourceFile === undefined) throw new Error('index.tsx is not in the program.')
+  const approximations = api.bridge.approximationsOf(program)
+  const syntacticDiagnostics = program.getSyntacticDiagnostics().map(({ code, startPosition }) => ({
+    code,
+    line: startPosition?.line,
+    character: startPosition?.character,
+  }))
+  // Read semantic diagnostics before querying getTypeAtLocation on intrinsic JSX tags:
+  // on classic TypeScript 4.9 to 6.0, calling getTypeAtLocation on an intrinsic tag name
+  // caches a spurious TS2304 diagnostic on the tag identifier.
+  const semanticDiagnostics = program.getSemanticDiagnostics().map(({ code, startPosition }) => ({
+    code,
+    line: startPosition?.line,
+    character: startPosition?.character,
+  }))
+  const { checker } = program.getProject()
+  const entries: Array<{ elementKind: string; tagName: Node }> = []
+  const collect = (node: Node) => {
+    if (isJsxOpeningElement(node) || isJsxClosingElement(node) || isJsxSelfClosingElement(node)) {
+      entries.push({ elementKind: SyntaxKind[node.kind], tagName: node.tagName })
+    }
+    node.forEachChild(collect)
+  }
+  collect(sourceFile)
+  return {
+    approximations,
+    syntacticDiagnostics,
+    semanticDiagnostics,
+    tags: entries
+      .map(({ elementKind, tagName }) => {
+        const symbol = checker.getSymbolAtLocation(tagName)
+        const type = checker.getTypeAtLocation(tagName)
+        const references =
+          symbol === undefined
+            ? undefined
+            : checker
+                .getReferencesToSymbolInFile('index.tsx', symbol)
+                .map((handle) => {
+                  const target = handle.resolve()
+                  if (target === undefined) {
+                    return { kind: 'unresolved', start: -1, end: -1, text: '' }
+                  }
+                  return {
+                    kind: SyntaxKind[target.kind],
+                    start: target.getStart(sourceFile),
+                    end: target.getEnd(),
+                    text: target.getText(sourceFile),
+                  }
+                })
+                .sort((a, b) => a.start - b.start || a.end - b.end)
+        return {
+          start: tagName.getStart(sourceFile),
+          end: tagName.getEnd(),
+          text: tagName.getText(sourceFile),
+          elementKind,
+          tagKind: SyntaxKind[tagName.kind],
+          symbol:
+            symbol === undefined
+              ? undefined
+              : {
+                  name: symbol.name,
+                  flags: symbol.flags,
+                  declarations: symbol.declarations.map(
+                    (declaration) => SyntaxKind[declaration.kind],
+                  ),
+                },
+          type: {
+            string: checker.typeToString(type),
+            flags: type.flags,
+          },
+          references,
+        }
+      })
+      .sort((a, b) => a.start - b.start || a.end - b.end),
+  }
+}
+
+const jsxReferences = new Map(jsxModes.map(([mode, jsx]) => [mode, describeJsx('7.1', jsx)]))
+
+describe.each(jsxModes)('JSX (%s)', (mode, jsx) => {
+  const reference = jsxReferences.get(mode)
+  if (reference === undefined) throw new Error(`Missing 7.1 JSX reference for ${mode}.`)
+
+  it('collects component, intrinsic, and closing JSX tag names on TypeScript 7.1', () => {
+    expect(reference.approximations).toEqual([])
+    expect(reference.syntacticDiagnostics).toEqual([])
+    expect(reference.tags.length).toBeGreaterThanOrEqual(20)
+    expect(
+      reference.tags.filter((row) => row.elementKind === 'JsxClosingElement').length,
+    ).toBeGreaterThanOrEqual(6)
+    expect(reference.tags.every((row) => row.symbol !== undefined)).toBe(true)
+    expect(
+      reference.tags.every((row) => row.references?.every((ref) => ref.kind !== 'unresolved')),
+    ).toBe(true)
+  })
+
+  describe.each(['4.9', '5.9', '6.0', '7.0'] as const)('TypeScript %s', (version) => {
+    it('matches TypeScript 7.1 on JSX tag symbols, types, and references by position', () => {
+      const actual = describeJsx(version, jsx)
+      expect(actual.approximations).toEqual([])
+      expect(actual.syntacticDiagnostics).toEqual([])
+      // Without @types/react, react-jsx reports missing react/jsx-runtime (TS2307 on 4.9, TS2875 on 5.9+).
+      if (mode !== 'react-jsx') {
+        expect(actual.semanticDiagnostics).toEqual(reference.semanticDiagnostics)
+        expect(reference.semanticDiagnostics).toEqual([])
+      }
+
+      const referenceByPosition = new Map(
+        reference.tags.map((row) => [`${row.start}-${row.end}`, row]),
+      )
+      const actualPositions = new Set(actual.tags.map((row) => `${row.start}-${row.end}`))
+      const missingInActual = reference.tags.filter(
+        (row) => !actualPositions.has(`${row.start}-${row.end}`),
+      )
+      expect(missingInActual).toEqual([])
+      expect(actual.tags.length).toBe(reference.tags.length)
+      for (const row of actual.tags) {
+        const expected = referenceByPosition.get(`${row.start}-${row.end}`)
+        if (expected === undefined) throw new Error(`Unexpected JSX tag ${row.text}.`)
+        expect(row).toEqual(expected)
+      }
+    })
   })
 })
