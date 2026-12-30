@@ -52,7 +52,7 @@ export const arrow = async <K extends keyof Base<object>>(key: K, flag = true) =
   } catch {
   } finally {
   }
-  return [a, c, negated, typeOfKey, 0x1f, 1_000, 10n, /re[g]x/gi, 'single', "double", `head${1}middle${2}tail`] as const
+  return [a, c, negated, typeOfKey, 0x1f, 1_000, 10n, /re[g]x/gi, 'single', "double", `head${1}middle${2}tail`, `head\u{1F600}${1}middle\u{1F600}${2}tail\u{1F600}`, '\u{1F600}'] as const
 }
 
 export enum Color {
