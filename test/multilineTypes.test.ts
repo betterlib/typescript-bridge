@@ -42,7 +42,6 @@ const printedOn = (version: string) => {
   const statements = program.getSourceFile('types.ts')?.statements.filter(isTypeAliasDeclaration)
   return (statements ?? []).flatMap((statement) => {
     const type = checker.getTypeAtLocation(statement.type)
-    // Construct signatures lack their `new` before 7.1 (#45).
     const signatures = checker.getSignaturesOfType(type, SignatureKind.Call)
     return Object.entries(flagSets).map(([name, flags]) => ({
       type: `${statement.name.text} ${name}`,

@@ -193,6 +193,7 @@ export type ClassicCheckerTypeScript = {
   ElementFlags: EnumObject
   NodeBuilderFlags: EnumObject
   SignatureFlags: EnumObject
+  SignatureKind: EnumObject
   TypeFormatFlags: EnumObject
   SymbolFormatFlags: EnumObject
   TypePredicateKind: EnumObject
@@ -253,6 +254,8 @@ export const createClassicChecker = (
   const modifierFlagsOf = createFlagTranslator(ts.ModifierFlags, ModifierFlags)
   const checkFlagsOf = createFlagTranslator(ts.CheckFlags, CheckFlags)
   const abstractSignature = ts.SignatureFlags.Abstract as number
+  const callKind = ts.SignatureKind.Call as number
+  const constructKind = ts.SignatureKind.Construct as number
 
   const classic = createMethodLookup(checker, ts.version)
 
@@ -720,12 +723,13 @@ export const createClassicChecker = (
         ts.createTextWriter('\n'),
       ) as string,
     signatureToString: (signature, enclosingDeclaration, flags) => {
-      const callSignature = undefined
+      const classicSignature = signatures.unwrap(signature)
+      const kind = isConstruct(classicSignature) ? constructKind : callKind
       return classic('writeSignature')(
-        signatures.unwrap(signature),
+        classicSignature,
         enclosingDeclaration && ast.unwrap(enclosingDeclaration),
         flags && toClassicTypeFormatFlags(flags),
-        callSignature,
+        kind,
         ts.createTextWriter('\n'),
       ) as string
     },

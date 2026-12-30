@@ -3,16 +3,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isIdentifier, type Node, SyntaxKind } from '../src/ast'
+import { isCallExpression, isIdentifier, isNewExpression, type Node, SyntaxKind } from '../src/ast'
 import {
   API,
   type CheckerFeature,
   type Symbol as CheckerSymbol,
+  type Type,
   UnavailableError,
 } from '../src/sync'
 
 const fixture = fileURLToPath(new URL('fixtures/checker/', import.meta.url))
-type Version = '4.9' | '5.9' | '6.0' | '7.0' | '7.1'
+type Version = '4.9' | '5.0' | '5.9' | '6.0' | '7.0' | '7.1'
 
 const declaredInFixture = (symbol: CheckerSymbol | undefined) =>
   symbol?.declarations.some((declaration) => /checker\.ts$/i.test(declaration.path)) ?? false
@@ -90,6 +91,94 @@ const describeFixture = (version: Version) => {
 }
 
 const reference = describeFixture('7.1')
+
+describe.each(['4.9', '5.0', '5.9', '6.0', '7.0', '7.1'] as const)(
+  'construct signatures (TypeScript %s)',
+  (version) => {
+    it('prints `new` for construct signatures and not for call signatures', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'tsb-construct-'))
+      try {
+        writeFileSync(
+          join(dir, 'construct.ts'),
+          [
+            'export class Generic<T> {}',
+            'export class Base { constructor(x: string) {} }',
+            'export class Derived extends Base { constructor() { super("a") } }',
+            'export interface Constructors {',
+            '  new (x: string): Generic<string>',
+            '  (x: string): string',
+            '}',
+            'export const made = new Generic<string>()',
+            'export declare const constructors: Constructors',
+          ].join('\n'),
+        )
+        const stringsOf = (v: Version) => {
+          using api = new API({ cwd: dir, typescript: `typescript-${v}` })
+          using program = api.createProgram(['construct.ts'], { types: [] })
+          const sourceFile = program.getSourceFile('construct.ts')
+          if (sourceFile === undefined) throw new Error('construct.ts is not in the program.')
+          const { checker } = program.getProject()
+          const module = checker.getSymbolAtLocation(sourceFile)
+          if (module === undefined) throw new Error('construct.ts has no module symbol.')
+          const exported = new Map(
+            checker.getExportsOfModule(module).map((symbol) => [symbol.name, symbol]),
+          )
+          const symbolOf = (name: string): CheckerSymbol => {
+            const symbol = exported.get(name)
+            if (symbol === undefined) throw new Error(`construct.ts has no export ${name}.`)
+            return symbol
+          }
+          const print = (type: Type) => ({
+            call: type.getCallSignatures().map((signature) => checker.signatureToString(signature)),
+            construct: type
+              .getConstructSignatures()
+              .map((signature) => checker.signatureToString(signature)),
+          })
+          const resolved: Record<string, string> = {}
+          const visit = (node: Node) => {
+            if (isNewExpression(node)) {
+              resolved[`new ${node.getText(sourceFile)}`] = checker.signatureToString(
+                checker.getResolvedSignature(node),
+              )
+            }
+            if (isCallExpression(node) && node.expression.kind === SyntaxKind.SuperKeyword) {
+              resolved[node.getText(sourceFile)] = checker.signatureToString(
+                checker.getResolvedSignature(node),
+              )
+            }
+            node.forEachChild(visit)
+          }
+          visit(sourceFile)
+          return {
+            class: print(checker.getTypeOfSymbol(symbolOf('Generic'))),
+            interface: print(checker.getDeclaredTypeOfSymbol(symbolOf('Constructors'))),
+            value: print(checker.getTypeOfSymbol(symbolOf('constructors'))),
+            resolved,
+          }
+        }
+        const expected = stringsOf('7.1')
+        expect(expected).toEqual({
+          class: { call: [], construct: ['new <T>(): Generic<T>'] },
+          interface: {
+            call: ['(x: string): string'],
+            construct: ['new (x: string): Generic<string>'],
+          },
+          value: {
+            call: ['(x: string): string'],
+            construct: ['new (x: string): Generic<string>'],
+          },
+          resolved: {
+            'new new Generic<string>()': 'new (): Generic<string>',
+            'super("a")': 'new (x: string): Base',
+          },
+        })
+        expect(stringsOf(version)).toEqual(expected)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  },
+)
 
 describe.each(['4.9', '5.9', '6.0', '7.0'] as const)('TypeScript %s', (version) => {
   it('answers checker questions as TypeScript 7.1 does', () => {
