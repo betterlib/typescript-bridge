@@ -5,8 +5,10 @@ import {
   isFunctionLike,
   isIdentifier,
   isImportTypeNode,
+  isLiteralTypeNode,
   isParenthesizedTypeNode,
   isPropertyAccessExpression,
+  isStringLiteral,
   isUnionTypeNode,
   type Node,
   type NodeArray,
@@ -285,6 +287,41 @@ describe.each([...classic, '7.0', '7.1'])('a node built by TypeScript %s', (vers
       `StringLiteral "q" ${TokenFlags.SingleQuote}`,
     )
     expect(write('shown', NodeBuilderFlags.None)).toContain('StringLiteral "q"()')
+  })
+
+  it('follows the single quote flag on import types, including nested ones', () => {
+    const { api, checker, typeOf } = setUp()
+    using _api = api
+    const [signature] = typeOf('readSpace').getCallSignatures()
+    if (signature === undefined) throw new Error('Fixture signature missing')
+    const literals = (node: Node | undefined) =>
+      node === undefined
+        ? []
+        : nodesOf(node)
+            .filter(isImportTypeNode)
+            .flatMap(({ argument }) =>
+              isLiteralTypeNode(argument) && isStringLiteral(argument.literal)
+                ? [argument.literal.tokenFlags & TokenFlags.SingleQuote]
+                : [],
+            )
+    const { UseSingleQuotesForStringLiteralType } = NodeBuilderFlags
+    const buildType = (flags: NodeBuilderFlags) =>
+      checker.typeToTypeNode(typeOf('spaceType'), undefined, IgnoreErrors | flags)
+    const buildSignature = (flags: NodeBuilderFlags) =>
+      checker.signatureToSignatureDeclaration(
+        signature,
+        SyntaxKind.FunctionType,
+        undefined,
+        IgnoreErrors | flags,
+      )
+    expect(literals(buildType(UseSingleQuotesForStringLiteralType))).toEqual([
+      TokenFlags.SingleQuote,
+    ])
+    expect(literals(buildType(NodeBuilderFlags.None))).toEqual([0])
+    const built = buildSignature(UseSingleQuotesForStringLiteralType)
+    expect(literals(built)).toEqual([TokenFlags.SingleQuote, TokenFlags.SingleQuote])
+    expect(shapeOf(built)).not.toContain('(wrong parent)')
+    expect(literals(buildSignature(NodeBuilderFlags.None))).toEqual([0, 0])
   })
 
   it('has no parentheses that only a printer needs', () => {

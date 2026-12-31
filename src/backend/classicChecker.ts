@@ -1,5 +1,6 @@
 import type { ForeignAst, ForeignNode } from '../ast/createForeignAst'
 import { createEnumTranslator, createFlagTranslator } from '../ast/enumTranslator'
+import { toDetachedTree } from '../ast/toDetachedTree'
 import type { Capability } from '../capability'
 import type {
   Checker,
@@ -17,14 +18,24 @@ import type { DocumentIdentifier } from '../program'
 import type {
   Declaration,
   Identifier,
+  Node,
   TypeParameterDeclaration,
 } from '../typescript71/dist/ast/ast.js'
+import {
+  createStringLiteral,
+  updateImportTypeNode,
+  updateLiteralTypeNode,
+} from '../typescript71/dist/ast/factory.generated.js'
 import {
   isExportAssignment,
   isExportSpecifier,
   isIdentifier,
+  isImportTypeNode,
+  isLiteralTypeNode,
   isShorthandPropertyAssignment,
+  isStringLiteral,
 } from '../typescript71/dist/ast/index.js'
+import { visitEachChild } from '../typescript71/dist/ast/visitor.js'
 import { CheckFlags } from '../typescript71/enums/checkFlags.js'
 import { ElementFlags } from '../typescript71/enums/elementFlags.js'
 import { IndexKind } from '../typescript71/enums/indexKind.js'
@@ -34,6 +45,7 @@ import { ObjectFlags } from '../typescript71/enums/objectFlags.js'
 import { SymbolFlags } from '../typescript71/enums/symbolFlags.js'
 import { SymbolFormatFlags } from '../typescript71/enums/symbolFormatFlags.js'
 import { SyntaxKind } from '../typescript71/enums/syntaxKind.js'
+import { TokenFlags } from '../typescript71/enums/tokenFlags.js'
 import { TypeFlags } from '../typescript71/enums/typeFlags.js'
 import { TypeFormatFlags } from '../typescript71/enums/typeFormatFlags.js'
 import { TypePredicateKind } from '../typescript71/enums/typePredicateKind.js'
@@ -760,7 +772,7 @@ export const createClassicChecker = (
                 enclosingDeclaration && ast.unwrap(enclosingDeclaration),
                 flags && toClassicNodeBuilderFlags(flags),
               ) as readonly ClassicNode[] | undefined
-            )?.map((node) => ast.wrapBuilt(node) as TypeParameterDeclaration)
+            )?.map((node) => wrapBuiltNode(node, flags) as TypeParameterDeclaration)
           : ofFunction.flatMap(
               (parameter) =>
                 methods.typeParameterToDeclaration(parameter, enclosingDeclaration, flags) ?? [],
@@ -806,6 +818,37 @@ export const createClassicChecker = (
     },
   }
 
+  const wrapBuiltNode = (foreign: ForeignNode, flags = NodeBuilderFlags.None): Node => {
+    const node = ast.wrapBuilt(foreign)
+    if ((flags & NodeBuilderFlags.UseSingleQuotesForStringLiteralType) === 0) return node
+
+    // Classic builders omit this flag on import type arguments.
+    const visit = (child: Node): Node => {
+      const visited = visitEachChild(child, visit) as Node
+      if (
+        !isImportTypeNode(visited) ||
+        !isLiteralTypeNode(visited.argument) ||
+        !isStringLiteral(visited.argument.literal)
+      )
+        return visited
+      const literal = visited.argument.literal
+      if ((literal.tokenFlags & TokenFlags.SingleQuote) !== 0) return visited
+      const argument = updateLiteralTypeNode(
+        visited.argument,
+        createStringLiteral(literal.text, literal.tokenFlags | TokenFlags.SingleQuote),
+      )
+      return updateImportTypeNode(
+        visited,
+        argument,
+        visited.attributes,
+        visited.qualifier,
+        visited.typeArguments,
+      )
+    }
+    const quoted = visit(node)
+    return quoted === node ? node : toDetachedTree(quoted)
+  }
+
   const methods = createCheckerMethods(
     classic,
     {
@@ -832,7 +875,7 @@ export const createClassicChecker = (
         signature: toSignature,
         indexInfo: toIndexInfo,
         typePredicate: toTypePredicate,
-        node: ast.wrapBuilt,
+        node: wrapBuiltNode,
       },
     },
     handwritten,

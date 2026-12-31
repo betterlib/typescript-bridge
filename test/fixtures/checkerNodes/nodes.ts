@@ -39,6 +39,7 @@ export declare const unique: unique symbol
 export declare const constructed: abstract new <T>(value: T) => Holder<T>
 export declare const classType: typeof Holder
 export declare const spaceType: typeof remoteModule
+export declare function readSpace(value: typeof remoteModule): typeof remoteModule
 export declare const color: Outer.Inner.Color.Red
 export declare const functions: ((this: Date, ...rest: string[]) => asserts this is Date)[]
 export const values = {
