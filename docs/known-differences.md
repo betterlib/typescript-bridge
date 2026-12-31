@@ -51,7 +51,6 @@ These have an open issue:
 
 - Construct signatures print without `new` on 4.9 to 6.0 ([#45](https://github.com/betterlib/typescript-bridge/issues/45)).
 - JavaScript files lack the type nodes that 7.1 creates from JSDoc on 4.9 to 6.0 ([#52](https://github.com/betterlib/typescript-bridge/issues/52)).
-- A CommonJS file has no module symbol on 4.9 to 6.0 ([#118](https://github.com/betterlib/typescript-bridge/issues/118)).
 - Some nodes that the checker builds differ from 7.1 ([#161](https://github.com/betterlib/typescript-bridge/issues/161)).
 
 If you find another difference, please [open an issue](https://github.com/betterlib/typescript-bridge/issues/new/choose).

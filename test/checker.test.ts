@@ -12,7 +12,7 @@ import {
 } from '../src/sync'
 
 const fixture = fileURLToPath(new URL('fixtures/checker/', import.meta.url))
-type Version = '4.9' | '5.9' | '6.0' | '7.0' | '7.1'
+type Version = '4.9' | '5.0' | '5.9' | '6.0' | '7.0' | '7.1'
 
 const declaredInFixture = (symbol: CheckerSymbol | undefined) =>
   symbol?.declarations.some((declaration) => /checker\.ts$/i.test(declaration.path)) ?? false
@@ -271,6 +271,60 @@ describe.each(['4.9', '5.9', '6.0', '7.0', '7.1'] as const)(
   },
 )
 
+describe.each(['4.9', '5.0', '5.9', '6.0', '7.0', '7.1'] as const)(
+  'CommonJS JavaScript source file (TypeScript %s)',
+  (version) => {
+    it('has the module symbol and type of TypeScript 7.1, but scripts stay any', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'tsb-commonjs-checker-'))
+      try {
+        writeFileSync(join(dir, 'exports.js'), 'exports.a = 1\n')
+        writeFileSync(join(dir, 'module.js'), 'module.exports = { q: 1 }\n')
+        writeFileSync(join(dir, 'script.js'), 'const x = 1\n')
+        const files = ['exports.js', 'module.js', 'script.js']
+        const measure = (v: Version) => {
+          using api = new API({ cwd: dir, typescript: `typescript-${v}` })
+          using program = api.createProgram(files, {
+            allowJs: true,
+            checkJs: true,
+            noLib: true,
+            types: [],
+          })
+          const { checker } = program.getProject()
+          return Object.fromEntries(
+            files.map((name) => {
+              const sourceFile = program.getSourceFile(name)
+              if (sourceFile === undefined) throw new Error(`${name} is not in the program.`)
+              const symbol = checker.getSymbolAtLocation(sourceFile)
+              const type = checker.getTypeAtLocation(sourceFile)
+              return [
+                name,
+                {
+                  symbol: symbol?.name,
+                  flags: symbol?.flags,
+                  type: checker.typeToString(type),
+                  properties: type.getProperties().map((property) => property.name),
+                },
+              ]
+            }),
+          )
+        }
+        const actual = measure(version)
+        expect(actual).toEqual(measure('7.1'))
+        expect(actual['exports.js']?.type).toMatch(/^typeof import\(/)
+        expect(actual['module.js']?.type).toBe('{ q: number; }')
+        expect(actual['script.js']).toEqual({
+          symbol: undefined,
+          flags: undefined,
+          type: 'any',
+          properties: [],
+        })
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  },
+)
+
 describe.each(['4.9', '5.0', '5.9', '6.0', '7.1'] as const)(
   'literal predicates (TypeScript %s)',
   (version) => {
@@ -372,8 +426,6 @@ const describeJsdoc = (version: Version) => {
   collect(sourceFile)
   return {
     approximations: api.bridge.approximationsOf(program),
-    // #118: a CommonJS file has no module symbol on 4.9 to 6.0, and its
-    // type is any; 7.0 and 7.1 answer the module symbol and its type.
     moduleSymbol: checker.getSymbolAtLocation(sourceFile)?.name,
     moduleType: checker.typeToString(checker.getTypeAtLocation(sourceFile)),
     diagnostics: [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()].map(
@@ -406,14 +458,11 @@ describe.each(['4.9', '5.9', '6.0', '7.0'] as const)('JSDoc TypeScript %s', (ver
     expect(jsdocReference.diagnostics).toEqual([{ code: 2322, line: 40, character: 6 }])
 
     const classic = version !== '7.0'
-    // #118, as recorded above.
-    if (classic) {
-      expect(actual.moduleSymbol).toBeUndefined()
-      expect(actual.moduleType).toBe('any')
-    } else {
-      expect(actual.moduleSymbol).toBe(jsdocReference.moduleSymbol)
-      expect(actual.moduleType).toBe(jsdocReference.moduleType)
-    }
+    expect(actual.moduleSymbol).toBe(jsdocReference.moduleSymbol)
+    // Classic TypeScript types a shorthand `module.exports = { a, b }` as the module
+    // object, not as the object literal type that 7.0 and 7.1 give.
+    if (classic) expect(actual.moduleType).toMatch(/^typeof import\(/)
+    else expect(actual.moduleType).toBe(jsdocReference.moduleType)
 
     const referenceByPosition = new Map(
       jsdocReference.identifiers.map((row) => [`${row.pos}-${row.end}`, row]),
@@ -432,8 +481,8 @@ describe.each(['4.9', '5.9', '6.0', '7.0'] as const)('JSDoc TypeScript %s', (ver
     for (const row of actual.identifiers) {
       const expected = referenceByPosition.get(`${row.pos}-${row.end}`)
       if (expected === undefined) throw new Error(`Unexpected identifier ${row.text}.`)
-      // #118: `module` and `exports` are typed through the missing module
-      // symbol on 4.9 to 6.0, so their type strings differ.
+      // Classic TypeScript types a shorthand `module.exports = { a, b }` as the module
+      // object, so `module` and `exports` print differently on 4.9 to 6.0.
       const typeDiffers = classic && (row.text === 'module' || row.text === 'exports')
       expect({ ...row, type: typeDiffers ? expected.type : row.type }).toEqual(expected)
     }

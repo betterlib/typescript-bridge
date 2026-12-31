@@ -622,11 +622,21 @@ export const createClassicChecker = (
       typeof checker[method] === 'function' ? (classic(method)(...args) as ClassicType) : find(),
     )
 
+  // Classic TypeScript answers a source file only when it is an ES module, but a CommonJS file
+  // still has its module symbol on the source file itself.
+  const classicSymbolAt = (location: ForeignNode) => {
+    const symbol = classic('getSymbolAtLocation')(location)
+    if (symbol !== undefined) return symbol
+    if (location.kind !== ts.SyntaxKind.SourceFile) return undefined
+    const source = location as ClassicNode & { commonJsModuleIndicator?: unknown }
+    if (source.commonJsModuleIndicator === undefined) return undefined
+    const sourceSymbol = source.symbol
+    return sourceSymbol === undefined ? undefined : classic('getMergedSymbol')(sourceSymbol)
+  }
+
   const handwritten: Partial<Checker> = {
     getSymbolAtLocation: (node) =>
-      isNamelessIn71(node)
-        ? undefined
-        : toOptionalSymbol(classic('getSymbolAtLocation')(ast.unwrap(node))),
+      isNamelessIn71(node) ? undefined : toOptionalSymbol(classicSymbolAt(ast.unwrap(node))),
     getTypeAtLocation: (node) => {
       // Classic TypeScript does not count `export default value` to the declarations.
       const exported = isExportAssignment(node) ? methods.getSymbolOfNode(node) : undefined
@@ -634,7 +644,7 @@ export const createClassicChecker = (
       const location = ast.unwrap(isNamelessIn71(node) ? node.parent.parent : typeLocationOf(node))
       // Classic TypeScript assumes declaration nodes have a parent, which a source file lacks.
       if (node.kind === SyntaxKind.SourceFile) {
-        const symbol = classic('getSymbolAtLocation')(location)
+        const symbol = classicSymbolAt(location)
         if (symbol !== undefined)
           return toType(classic('getTypeOfSymbolAtLocation')(symbol, location) as ClassicType)
       }
