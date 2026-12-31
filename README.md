@@ -149,6 +149,18 @@ The samples use `using` declarations, which need TypeScript 5.2 or later. With a
 
 Only stable releases are supported. A prerelease (beta, RC or nightly) of a version in that range still runs on the backend of its line, but npm does not match it against the peer range, so installing one needs `--legacy-peer-deps` or an `overrides` entry.
 
+## Out of scope
+
+The bridge will not do the following:
+
+- custom transformers and TypeScript server plugins, which 7.1 no longer has
+- the tsserver protocol, a language server, or a `tsc` replacement
+- the `typescript/proto`, `typescript/vscode`, `typescript/wasm` and transport entries
+- declaration bundling, a codemod runner, or conversion to ESTree
+- new syntax or inference on old compilers (the parser and the checker are those of the installed TypeScript)
+
+Code is written against the TypeScript 7.1 API and runs on older versions. Packages with similar names, such as `typescript-native-bridge`, go the other way and keep the old API on top of the new compiler. Choose based on which API you want to write against.
+
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
