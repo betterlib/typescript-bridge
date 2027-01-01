@@ -25,6 +25,7 @@ import type {
 import { readSourceText } from './readSourceText'
 import type { CreateSourceFileOptions, RetainedSourceFile } from './retainedSourceFile'
 import { toFileName } from './toFileName'
+import type { CaseSensitivity } from './typescript71/enums/caseSensitivity.js'
 import { ScriptKind } from './typescript71/enums/scriptKind.js'
 
 export type APIOptions = {
@@ -142,6 +143,12 @@ export class API {
   getCanonicalFileName(fileName: string): string {
     this.guard.ensureAlive()
     return this.backend.getCanonicalFileName(fileName)
+  }
+
+  /** Whether file names compare case-sensitively on the current file system. */
+  getCaseSensitivity(): CaseSensitivity {
+    this.guard.ensureAlive()
+    return this.backend.getCaseSensitivity()
   }
 
   /**

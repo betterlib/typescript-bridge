@@ -2,7 +2,7 @@ import type { FormatCodeSettings as FormatCodeSettings71 } from 'typescript-7.1/
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { API as AsyncAPI } from '../src/async'
 import { canonicalFileName } from '../src/canonicalFileName'
-import { API, type CompilerOptions, type FormatCodeSettings } from '../src/sync'
+import { API, CaseSensitivity, type CompilerOptions, type FormatCodeSettings } from '../src/sync'
 
 const olderVersions = ['4.9', '5.9', '6.0', '7.0'] as const
 const openAPI = (version: string) => new API({ typescript: `typescript-${version}` })
@@ -39,6 +39,7 @@ const answersOf = (version: string) => {
   using api = openAPI(version)
   return {
     // First, as TypeScript 7.1 itself cannot answer it before another call.
+    caseSensitivity: api.getCaseSensitivity(),
     canonicalFileNames: fileNames.map((fileName) => api.getCanonicalFileName(fileName)),
     newLine: api.getNewLine(),
     typeRoots: typeRootsOf.map((options) => api.getEffectiveTypeRoots(options)),
@@ -61,6 +62,7 @@ describe('API helper methods', () => {
   it('return the same through the async entry', async () => {
     await using api = new AsyncAPI({ typescript: 'typescript-7.0' })
     expect({
+      caseSensitivity: api.getCaseSensitivity(),
       canonicalFileNames: fileNames.map((fileName) => api.getCanonicalFileName(fileName)),
       newLine: api.getNewLine(),
       typeRoots: await Promise.all(typeRootsOf.map((o) => api.getEffectiveTypeRoots(o))),
@@ -86,4 +88,10 @@ describe('API helper methods', () => {
 it('canonicalFileName lowers case only where case does not matter', () => {
   expect(canonicalFileName('A/İß/Σ.TS', false)).toBe('a/İß/σ.ts')
   expect(canonicalFileName('A/b.TS', true)).toBe('A/b.TS')
+})
+
+it('reports case sensitivity that matches getCanonicalFileName', () => {
+  using api = openAPI('6.0')
+  const sensitive = api.getCaseSensitivity() === CaseSensitivity.Sensitive
+  expect(api.getCanonicalFileName('A/b.TS')).toBe(sensitive ? 'A/b.TS' : 'a/b.ts')
 })

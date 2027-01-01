@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { CaseSensitivity } from 'typescript-7.1/path'
 import type {
   API as API71,
   APIOptions as APIOptions71,
@@ -178,6 +179,8 @@ it('exports the enums of TypeScript 7.1, reverse mapping included', () => {
     [bridge.NewLineKind, NewLineKind],
     [bridge.ModuleDetectionKind, ModuleDetectionKind],
     [bridge.DiagnosticCategory, DiagnosticCategory],
+    [bridge.CaseSensitivity, CaseSensitivity],
+    [asyncBridge.CaseSensitivity, CaseSensitivity],
   ] as const
   for (const [ours, theirs] of pairs) expect({ ...ours }).toEqual({ ...theirs })
   // ES3 and ES5 are kept so that options parsed by TypeScript 6 or older can be expressed.

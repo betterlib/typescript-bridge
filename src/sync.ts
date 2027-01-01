@@ -102,6 +102,7 @@ export {
   formatDiagnosticsWithColorAndContext,
 } from './typescript71/dist/api/diagnosticFormatter.js'
 export { sortAndDeduplicateDiagnostics } from './typescript71/dist/api/diagnosticUtils.js'
+export { CaseSensitivity } from './typescript71/enums/caseSensitivity.js'
 export { CheckFlags } from './typescript71/enums/checkFlags.js'
 export { ElementFlags } from './typescript71/enums/elementFlags.js'
 export { IndexKind } from './typescript71/enums/indexKind.js'

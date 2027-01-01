@@ -19,6 +19,7 @@ import type {
 import { type ProgramRequest, programRequests } from '../programRequests'
 import { rejectedOptionsError, wrongOptionType } from '../rejectedOptionsError'
 import type { CreateSourceFileOptions, RetainedSourceFile } from '../retainedSourceFile'
+import type { CaseSensitivity } from '../typescript71/enums/caseSensitivity.js'
 import type { ScriptKind } from '../typescript71/enums/scriptKind.js'
 import { unhonoredApproximations } from '../unhonoredApproximations'
 
@@ -42,6 +43,7 @@ export type NativeTypeScript = {
     parseConfigFileTextToJson: (fileName: string, jsonText: string) => ReadConfigFileResponse
     parseCommandLine: (commandLine: readonly string[]) => ParsedCommandLine
     getCanonicalFileName: (fileName: string) => string
+    getCaseSensitivity: () => CaseSensitivity
     getEffectiveTypeRoots: (options: CompilerOptions) => readonly string[]
     getTsBuildInfoEmitOutputFilePath: (options: CompilerOptions) => string | undefined
     getDefaultFormatCodeSettings: () => FormatCodeSettings
@@ -167,6 +169,10 @@ export const createNativeBackend = (
     getCanonicalFileName: (fileName: string) => {
       startCompiler()
       return api.getCanonicalFileName(fileName)
+    },
+    getCaseSensitivity: () => {
+      startCompiler()
+      return api.getCaseSensitivity()
     },
     getEffectiveTypeRoots: (options: CompilerOptions) => api.getEffectiveTypeRoots(options),
     getTsBuildInfoEmitOutputFilePath: (options: CompilerOptions) =>

@@ -20,6 +20,8 @@ const moduleRoots = [
   'dist/api/diagnosticUtils.js',
   'dist/api/diagnosticUtils.d.ts',
   // The checker's flag and kind enums, which the bridge exports with 7.1's values.
+  'enums/caseSensitivity.js',
+  'enums/caseSensitivity.d.ts',
   'enums/checkFlags.js',
   'enums/checkFlags.d.ts',
   'enums/elementFlags.js',

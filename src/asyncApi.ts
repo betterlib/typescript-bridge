@@ -13,6 +13,7 @@ import type {
 } from './program'
 import { type ProgramRequest, programRequests } from './programRequests'
 import type { CreateSourceFileOptions, RetainedSourceFile } from './retainedSourceFile'
+import type { CaseSensitivity } from './typescript71/enums/caseSensitivity.js'
 
 // Node.js before 18.18 has no `Symbol.asyncDispose`; see disposeSymbol.ts.
 const asyncDisposeSymbol: typeof Symbol.asyncDispose =
@@ -168,6 +169,10 @@ export class API {
 
   getCanonicalFileName(fileName: string): string {
     return this.api.getCanonicalFileName(fileName)
+  }
+
+  getCaseSensitivity(): CaseSensitivity {
+    return this.api.getCaseSensitivity()
   }
 
   async getEffectiveTypeRoots(compilerOptions: CompilerOptions): Promise<readonly string[]> {

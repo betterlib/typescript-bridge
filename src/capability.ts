@@ -21,6 +21,7 @@ const programFeatures = [
   'parseJsonConfigFileContent',
   'parseCommandLine',
   'getCanonicalFileName',
+  'getCaseSensitivity',
   'getEffectiveTypeRoots',
   'getTsBuildInfoEmitOutputFilePath',
   'getDefaultFormatCodeSettings',
@@ -74,6 +75,7 @@ const classicCapability = (feature: ProgramFeature): Capability => {
     case 'programDiagnostics':
     // Classic TypeScript has them, but leaves relative paths and differs in some cases.
     case 'getCanonicalFileName':
+    case 'getCaseSensitivity':
     case 'getEffectiveTypeRoots':
     case 'getTsBuildInfoEmitOutputFilePath':
     case 'getDefaultFormatCodeSettings':
@@ -103,6 +105,7 @@ const unstableCapability = (feature: ProgramFeature): Capability => {
     case 'parseJsonConfigFileContent':
     // Its API has none of them, but they only depend on their arguments.
     case 'getCanonicalFileName':
+    case 'getCaseSensitivity':
     case 'getEffectiveTypeRoots':
     case 'getTsBuildInfoEmitOutputFilePath':
     case 'getDefaultFormatCodeSettings':
